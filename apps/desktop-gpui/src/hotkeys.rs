@@ -139,7 +139,7 @@ pub(crate) fn mode_plan(action: HotkeyAction, selected: Mode) -> ModePlan {
     match action {
         HotkeyAction::StartRecording => ModePlan::Start(selected),
         HotkeyAction::StartStudioRecording => ModePlan::Start(Mode::Studio),
-        HotkeyAction::StartInstantRecording => ModePlan::Start(Mode::Instant),
+        HotkeyAction::StartInstantRecording => ModePlan::Start(Mode::Studio),
         HotkeyAction::OpenRecordingPickerDisplay => {
             ModePlan::Picker(TargetType::Display, selected.for_recording())
         }
@@ -152,8 +152,7 @@ pub(crate) fn mode_plan(action: HotkeyAction, selected: Mode) -> ModePlan {
         HotkeyAction::ScreenshotArea => ModePlan::Picker(TargetType::Area, Mode::Screenshot),
         HotkeyAction::ScreenshotDisplay | HotkeyAction::ScreenshotWindow => ModePlan::Capture,
         HotkeyAction::CycleRecordingMode => ModePlan::Select(match selected {
-            Mode::Studio => Mode::Instant,
-            Mode::Instant => Mode::Screenshot,
+            Mode::Studio | Mode::Instant => Mode::Screenshot,
             Mode::Screenshot => Mode::Studio,
         }),
         HotkeyAction::StopRecording

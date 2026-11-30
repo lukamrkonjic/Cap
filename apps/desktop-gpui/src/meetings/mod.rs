@@ -872,11 +872,16 @@ fn platform() -> Platform {
 
 /// The one speech model Cap Notes needs on this computer for `language`.
 pub fn notes_model(language: &Language) -> &'static str {
-    notes_model_for(
+    let model = notes_model_for(
         device::class(),
         crate::transcription::supports_parakeet(),
         &language_code(language),
-    )
+    );
+    if !crate::ONLINE_SERVICES && !crate::transcription::model_files_present(model) {
+        SLOW_NOTES_MODEL
+    } else {
+        model
+    }
 }
 
 /// The rule behind `notes_model`: Parakeet where it runs and writes the
@@ -981,7 +986,14 @@ impl Meetings {
         cx.try_global::<MeetingsGlobal>().map(|g| g.0.clone())
     }
 
-    fn new(settings: MeetingSettings) -> Self {
+    fn new(mut settings: MeetingSettings) -> Self {
+        if !crate::ONLINE_SERVICES {
+            settings.transcription.engine = Engine::Local;
+            if !crate::transcription::model_files_present(&settings.transcription.local_model) {
+                settings.transcription.local_model = "base".into();
+            }
+            settings.notes.auto_generate = false;
+        }
         let ignored_devices = if cfg!(debug_assertions) {
             std::env::var("CAP_GPUI_MEETING_IGNORED_DEVICES")
                 .ok()
@@ -1108,6 +1120,10 @@ impl Meetings {
         let mut next = self.settings.clone();
         change(&mut next);
         next.validate();
+        if !crate::ONLINE_SERVICES {
+            next.transcription.engine = Engine::Local;
+            next.notes.auto_generate = false;
+        }
         if next == self.settings {
             return;
         }
@@ -1249,10 +1265,12 @@ impl Meetings {
             speakers::ensure_model(&gpui_tokio::Tokio::handle(cx));
             crate::transcription::split_installed_in_background();
             self.calendar_active = true;
-            self.calendar.ensure_loaded();
-            self.push_calendar_to_planner(cx);
-            self.refresh_calendar(cx);
-            self.sync_calendar_watch(cx);
+            if crate::ONLINE_SERVICES {
+                self.calendar.ensure_loaded();
+                self.push_calendar_to_planner(cx);
+                self.refresh_calendar(cx);
+                self.sync_calendar_watch(cx);
+            }
         } else if !enabled && self.calendar_active {
             self.calendar_active = false;
             self.calendar_next = None;
@@ -3300,9 +3318,10 @@ impl Meetings {
             since_sound: stats.system.map(|s| since(s.sound_at_ms)),
             remote_speaking,
             gave_up: stats.tap.is_some_and(|t| t.gave_up),
-            playing_elsewhere: stats.system.is_some_and(|s| {
-                since(s.real_at_ms) >= health::NO_AUDIO_RESTART
-            }) && system_audio_grant() == health::AudioGrant::Granted
+            playing_elsewhere: stats
+                .system
+                .is_some_and(|s| since(s.real_at_ms) >= health::NO_AUDIO_RESTART)
+                && system_audio_grant() == health::AudioGrant::Granted
                 && others_playing(),
         };
         let verdict = recording.watchdog.check(now, view);
@@ -4869,23 +4888,29 @@ impl Meetings {
                     CleanupPlan::Run { audio_days, busy } => {
                         let dir = persist::documents_dir();
                         let opened = opened.clone();
-                        let changed = crate::meetings_ui::documents::after_queued_saves(move || {
-                            if !dir.is_dir() {
-                                return (Vec::new(), Vec::new());
-                            }
-                            let Ok(library) = Library::open(dir) else {
-                                return (Vec::new(), Vec::new());
-                            };
-                            let now = Utc::now();
-                            let mut busy = busy;
-                            busy.extend(access::unwritten_ids());
-                            let purged = persist::purge_old_trash(&library, now, &busy, &opened);
-                            let swept = audio_days
-                                .map(|days| persist::sweep_old_audio(&library, now, days, &busy, &opened))
-                                .unwrap_or_default();
-                            (purged, swept)
-                        })
-                        .await;
+                        let changed =
+                            crate::meetings_ui::documents::after_queued_saves(move || {
+                                if !dir.is_dir() {
+                                    return (Vec::new(), Vec::new());
+                                }
+                                let Ok(library) = Library::open(dir) else {
+                                    return (Vec::new(), Vec::new());
+                                };
+                                let now = Utc::now();
+                                let mut busy = busy;
+                                busy.extend(access::unwritten_ids());
+                                let purged =
+                                    persist::purge_old_trash(&library, now, &busy, &opened);
+                                let swept = audio_days
+                                    .map(|days| {
+                                        persist::sweep_old_audio(
+                                            &library, now, days, &busy, &opened,
+                                        )
+                                    })
+                                    .unwrap_or_default();
+                                (purged, swept)
+                            })
+                            .await;
                         let (purged, swept) = changed.unwrap_or_default();
                         if !purged.is_empty() {
                             tracing::info!(
@@ -4956,9 +4981,14 @@ impl Meetings {
                             let recovered = persist::recover_unfinished(&library, &opened);
                             let pending = persist::pending_repairs(&library);
                             // Scratch copies only a pending repair still needs.
-                            let removed = persist::drop_stale_scratch_in(&persist::scratch_root(), |id| {
-                                pending.iter().any(|p| persist::scratch_dir_in(std::path::Path::new(""), p).as_os_str() == id)
-                            });
+                            let removed =
+                                persist::drop_stale_scratch_in(&persist::scratch_root(), |id| {
+                                    pending.iter().any(|p| {
+                                        persist::scratch_dir_in(std::path::Path::new(""), p)
+                                            .as_os_str()
+                                            == id
+                                    })
+                                });
                             if !removed.is_empty() {
                                 tracing::info!(count = removed.len(), "deleted scratch audio nothing needs any more");
                             }
@@ -5061,7 +5091,7 @@ impl Meetings {
         provider: accounts::Provider,
         cx: &mut Context<Self>,
     ) {
-        if self.calendar_connect.busy().is_some() {
+        if !crate::ONLINE_SERVICES || self.calendar_connect.busy().is_some() {
             return;
         }
         let pending = match accounts::Pending::new(provider) {
@@ -5213,6 +5243,9 @@ impl Meetings {
     }
 
     pub fn sync_calendars(&mut self, cx: &mut Context<Self>) {
+        if !crate::ONLINE_SERVICES {
+            return;
+        }
         self.calendar.ensure_loaded();
         if self.calendar.sources.is_empty() {
             self.calendar_next = None;

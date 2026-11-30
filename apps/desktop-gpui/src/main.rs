@@ -61,7 +61,6 @@ mod glass_probe;
 mod hotkeys;
 mod i18n;
 mod import;
-mod installer;
 mod jpeg_thumbnail;
 mod keylat;
 mod library;
@@ -87,6 +86,8 @@ mod onboarding_audio;
 mod onboarding_doodles;
 mod onboarding_window;
 mod overlay_backdrop;
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+mod parakeet_split;
 mod permission_guide;
 mod permission_help;
 mod permissions;
@@ -124,19 +125,19 @@ mod target_thumbnails;
 mod teleprompter_window;
 mod theme;
 mod transcript;
-#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
-mod parakeet_split;
 mod transcription;
 mod tray;
 mod ui;
 mod unused_media;
-mod updates;
 mod upload;
 mod window_arrange;
 
 use gpui::{App, AppContext as _, Bounds, WindowBounds, WindowOptions, px, size};
 
 use crate::{assets::Assets, main_window::MainWindow, session::RecordingSession};
+
+const ONLINE_SERVICES: bool = false;
+const ONLINE_UNAVAILABLE: &str = "This action is unavailable in Cap Local.";
 
 const MAIN_WINDOW_WIDTH: f32 = 330.;
 const MAIN_WINDOW_HEIGHT: f32 = 435.;
@@ -157,7 +158,6 @@ fn parse_auto_record(spec: &str) -> Option<(main_window::Mode, u64)> {
     let (mode, secs) = spec.split_once(':')?;
     let mode = match mode {
         "studio" => main_window::Mode::Studio,
-        "instant" => main_window::Mode::Instant,
         _ => return None,
     };
     Some((mode, secs.parse().ok()?))
@@ -372,6 +372,9 @@ fn main() {
     }
 
     single_instance::acquire();
+    if store::recording_mode_slug().as_deref() == Some("instant") {
+        store::set_recording_mode_slug("studio");
+    }
     #[cfg(target_os = "linux")]
     {
         app_sounds::prepare_output();
@@ -393,13 +396,6 @@ fn main() {
         });
         dock_icon
     };
-    platform::install_url_scheme_handler();
-    for argument in std::env::args().skip(1) {
-        if argument.contains("token") || argument.contains("api_key") {
-            crate::auth::submit_deep_link(&argument);
-        }
-    }
-
     let runtime = app_runtime();
     // Before gpui exists: its appearance read is a portal call, and the
     // portals only take an app id before the first one.
@@ -563,10 +559,7 @@ fn main() {
         }
         #[cfg(target_os = "linux")]
         single_instance::init_linux_reopen(cx);
-        updates::schedule_startup_check(cx);
         app_windows::schedule_launch_render_warmup(cx);
-        upload::queue::init(cx);
-        upload::instant_cleanup::init(cx);
         automation::init(cx);
 
         // The app menu (and with it ⌘W/⌘M/⌘Q) and the status-bar item. Both

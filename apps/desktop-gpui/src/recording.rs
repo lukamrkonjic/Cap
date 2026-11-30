@@ -2740,6 +2740,10 @@ fn validate_linux_camera_request(
 }
 
 pub async fn start(config: StartConfig) -> anyhow::Result<ActiveRecording> {
+    anyhow::ensure!(
+        config.mode == RecordingMode::Studio,
+        "Only local Studio recording is available"
+    );
     #[cfg(target_os = "linux")]
     if config.mode == RecordingMode::Instant {
         return start_tracked(config, InstantAttempt::new()).await;

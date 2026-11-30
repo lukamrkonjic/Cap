@@ -898,6 +898,9 @@ pub async fn upload_report(
     report: Option<String>,
     diagnostics: Option<String>,
 ) -> Result<(), String> {
+    if !crate::ONLINE_SERVICES {
+        return Err(crate::ONLINE_UNAVAILABLE.into());
+    }
     let context = serde_json::json!({
         "schemaVersion": 1,
         "app": {

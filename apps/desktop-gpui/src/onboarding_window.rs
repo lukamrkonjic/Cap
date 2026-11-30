@@ -128,7 +128,6 @@ pub(crate) fn draws_on_cpu(specs: &gpui::GpuSpecs) -> bool {
 enum Step {
     Permissions,
     Overview,
-    Instant,
     Studio,
     Screenshot,
     Toggle,
@@ -144,10 +143,9 @@ fn guided_permission(permission: OSPermission) -> bool {
 }
 
 impl Step {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 7] = [
         Self::Permissions,
         Self::Overview,
-        Self::Instant,
         Self::Studio,
         Self::Screenshot,
         Self::Toggle,
@@ -179,7 +177,6 @@ impl Step {
 
     fn demo_timing(self) -> Option<(&'static [u64], u64)> {
         match self {
-            Self::Instant => Some((&[300, 2350, 3350, 4350, 5350, 6350, 7350, 8350], 9550)),
             Self::Studio => Some((
                 &[
                     300, 2350, 3350, 4350, 5350, 6350, 7350, 8150, 9150, 10150, 11150,
@@ -204,26 +201,12 @@ pub(crate) struct ModeDetail {
 
 pub(crate) fn mode_detail(mode: Mode) -> &'static ModeDetail {
     match mode {
-        Mode::Instant => &MODES[0],
-        Mode::Studio => &MODES[1],
-        Mode::Screenshot => &MODES[2],
+        Mode::Studio | Mode::Instant => &MODES[0],
+        Mode::Screenshot => &MODES[1],
     }
 }
 
-static MODES: [ModeDetail; 3] = [
-    ModeDetail {
-        mode: Mode::Instant,
-        title: tr::onboarding::modes::instant::title,
-        tagline: tr::onboarding::modes::instant::tagline,
-        description: tr::onboarding::modes::instant::description,
-        icon: "icons/instant.svg",
-        features: [
-            tr::onboarding::modes::instant::feature_1,
-            tr::onboarding::modes::instant::feature_2,
-            tr::onboarding::modes::instant::feature_3,
-            tr::onboarding::modes::instant::feature_4,
-        ],
-    },
+static MODES: [ModeDetail; 2] = [
     ModeDetail {
         mode: Mode::Studio,
         title: tr::onboarding::modes::studio::title,
@@ -234,44 +217,32 @@ static MODES: [ModeDetail; 3] = [
             tr::onboarding::modes::studio::feature_1,
             tr::onboarding::modes::studio::feature_2,
             tr::onboarding::modes::studio::feature_3,
-            tr::onboarding::modes::studio::feature_4,
+            || "Export to a file or clipboard",
         ],
     },
     ModeDetail {
         mode: Mode::Screenshot,
         title: tr::onboarding::modes::screenshot::title,
         tagline: tr::onboarding::modes::screenshot::tagline,
-        description: tr::onboarding::modes::screenshot::description,
+        description: || "Capture stills with a hotkey, then add annotations and backgrounds.",
         icon: "icons/screenshot.svg",
         features: [
             tr::onboarding::modes::screenshot::feature_1,
             tr::onboarding::modes::screenshot::feature_2,
             tr::onboarding::modes::screenshot::feature_3,
-            tr::onboarding::modes::screenshot::feature_4,
+            || "Copy to the clipboard or save an image",
         ],
     },
 ];
 
-const FAQ: [(fn() -> &'static str, fn() -> &'static str); 5] = [
-    (
-        tr::onboarding::faq::free::question,
-        tr::onboarding::faq::free::answer,
-    ),
-    (
-        tr::onboarding::faq::instant_vs_studio::question,
-        tr::onboarding::faq::instant_vs_studio::answer,
-    ),
+const FAQ: [(fn() -> &'static str, fn() -> &'static str); 2] = [
     (
         tr::onboarding::faq::storage::question,
-        tr::onboarding::faq::storage::answer,
+        || "Recordings and screenshots are saved on this device. You can change the recordings folder in Settings.",
     ),
     (
         tr::onboarding::faq::shortcuts::question,
         tr::onboarding::faq::shortcuts::answer,
-    ),
-    (
-        tr::onboarding::faq::sharing::question,
-        tr::onboarding::faq::sharing::answer,
     ),
 ];
 
@@ -1361,7 +1332,7 @@ impl OnboardingWindow {
             .gap(px(32.))
             .child(self.heading(
                 tr::onboarding::overview::title(),
-                tr::onboarding::overview::subtitle(),
+                "Record and edit videos in Studio, or capture and annotate a screenshot.",
             ))
             .child(div().flex().gap(px(16.)).w_full().max_w(px(540.)).children(
                 MODES.iter().enumerate().map(|(index, mode)| {
@@ -1710,36 +1681,12 @@ impl OnboardingWindow {
                             )
                             .when(open, |el| {
                                 el.child(
-                                    div()
-                                        .px(px(20.))
-                                        .pb(px(16.))
-                                        .child(
-                                            copy(answer(), 13., theme.gray_10).line_height(px(20.)),
-                                        )
-                                        .when(index == 0, |el| {
-                                            el.child(
-                                                copy(
-                                                    tr::onboarding::faq::pricing(),
-                                                    13.,
-                                                    theme.blue_10,
-                                                )
-                                                .id("onboarding-faq-pricing")
-                                                .cursor_pointer()
-                                                .mt(px(8.))
-                                                .on_click(|_, _, cx| {
-                                                    cx.open_url(crate::auth::PRICING_URL)
-                                                }),
-                                            )
-                                        }),
+                                    div().px(px(20.)).pb(px(16.)).child(
+                                        copy(answer(), 13., theme.gray_10).line_height(px(20.)),
+                                    ),
                                 )
                             })
                     })),
-            )
-            .child(
-                copy(tr::onboarding::faq::pricing_link(), 13., theme.blue_10)
-                    .id("onboarding-pricing")
-                    .cursor_pointer()
-                    .on_click(|_, _, cx| cx.open_url(crate::auth::PRICING_URL)),
             )
             .into_any_element()
     }
@@ -2777,9 +2724,8 @@ impl Render for OnboardingWindow {
         let content = match self.step {
             Step::Permissions => self.render_permissions(cx),
             Step::Overview => self.render_overview(),
-            Step::Instant => self.render_detail(0),
-            Step::Studio => self.render_detail(1),
-            Step::Screenshot => self.render_detail(2),
+            Step::Studio => self.render_detail(0),
+            Step::Screenshot => self.render_detail(1),
             Step::Toggle => self.render_toggle(cx),
             Step::Shortcuts => self.render_shortcuts(),
             Step::Faq => self.render_faq(cx),

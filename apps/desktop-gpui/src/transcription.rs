@@ -118,14 +118,7 @@ impl Default for VerbatimOptions {
 pub const CAPTION_MODEL_FOLDER: &str = "transcription_models";
 
 /// Every model the catalogue can name, for the disk scan.
-const MODEL_NAMES: [&str; 4] = ["best", "best-max", "small", "medium"];
-
-/// The models on disk worth knowing about here: the catalogue's, and on a
-/// computer too slow for those, Cap Notes' Whisper base too.
-fn scanned_models() -> impl Iterator<Item = &'static str> {
-    let slow = crate::meetings::device::slow().then_some(crate::meetings::SLOW_NOTES_MODEL);
-    MODEL_NAMES.into_iter().chain(slow)
-}
+const MODEL_NAMES: [&str; 5] = ["best", "best-max", "small", "medium", "base"];
 
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
 const PARAKEET_UNSUPPORTED_MESSAGE: &str = "Parakeet transcription is not available on Intel macOS";
@@ -296,7 +289,19 @@ pub fn models_dir() -> PathBuf {
 
 /// `getModelPath` (`captions.ts:529-535`): Parakeet models are directories
 /// named `parakeet-{model}`, Whisper models are single `{model}.bin` files.
+pub(crate) fn bundled_base_model() -> Option<PathBuf> {
+    crate::store::bundled_resource_dirs()
+        .into_iter()
+        .map(|dir| dir.join(CAPTION_MODEL_FOLDER).join("base.bin"))
+        .find(|path| path.is_file())
+}
+
 pub fn model_path(model: &str) -> PathBuf {
+    if model == "base"
+        && let Some(path) = bundled_base_model()
+    {
+        return path;
+    }
     if is_parakeet_model(model) {
         models_dir().join(format!("parakeet-{model}"))
     } else {
@@ -306,7 +311,7 @@ pub fn model_path(model: &str) -> PathBuf {
 
 /// `check_model_exists` / `check_parakeet_model_exists`
 /// (`captions.rs:2223-2226,2579-2597`).
-fn model_files_present(model: &str) -> bool {
+pub(crate) fn model_files_present(model: &str) -> bool {
     let path = model_path(model);
     if !is_parakeet_model(model) {
         return path.exists();
@@ -436,7 +441,8 @@ pub fn work_in_flight() -> bool {
 /// Rescan the catalogue against the disk -- `refreshDownloadedModels`
 /// (`CaptionsTab.tsx:481-492`), minus the async round-trips.
 pub fn refresh_downloaded_models() {
-    let downloaded: HashSet<String> = scanned_models()
+    let downloaded: HashSet<String> = MODEL_NAMES
+        .into_iter()
         .filter(|model| model_files_present(model))
         .map(str::to_string)
         .collect();
@@ -447,6 +453,9 @@ pub fn refresh_downloaded_models() {
 }
 
 pub fn begin_download(model: &str) -> bool {
+    if !crate::ONLINE_SERVICES {
+        return false;
+    }
     let mut hub = hub();
     if hub
         .download
@@ -479,6 +488,9 @@ fn set_download_progress(model: &str, progress: f64, message: String) {
 /// hub the way Tauri's spawned task lands it in `MODEL_DOWNLOADS`
 /// (`captions.rs:2079-2100`).
 pub async fn run_model_download(model: String) {
+    if !crate::ONLINE_SERVICES {
+        return;
+    }
     let result = if is_parakeet_model(&model) {
         download_parakeet_model(&model).await
     } else {
@@ -507,6 +519,9 @@ pub async fn run_model_download(model: String) {
 }
 
 pub fn begin_delete(model: &str) -> bool {
+    if model == "base" && bundled_base_model().is_some() {
+        return false;
+    }
     let mut hub = hub();
     if hub.deleting.is_some() {
         return false;
@@ -1246,7 +1261,7 @@ fn transcript_is_english<'a>(
 }
 
 fn remove_word_aligner_if_unused() {
-    if scanned_models().any(model_files_present) {
+    if MODEL_NAMES.into_iter().any(model_files_present) {
         return;
     }
     let path = aligner_path();

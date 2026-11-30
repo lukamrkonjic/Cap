@@ -2843,12 +2843,6 @@ impl ScreenshotEditorWindow {
         let theme = self.theme;
         let crop_enabled = self.image_size.is_some();
         let exporting = self.exporting;
-        let share_tooltip = match self.export_status {
-            ExportStatus::Rendering => tr::screenshot_editor::share::rendering(),
-            ExportStatus::Encoding => tr::screenshot_editor::share::preparing(),
-            ExportStatus::Uploading => tr::screenshot_editor::share::uploading(),
-            ExportStatus::Idle => tr::screenshot_editor::share::create_link(),
-        };
 
         let tools = div()
             .flex()
@@ -2996,17 +2990,6 @@ impl ScreenshotEditorWindow {
                             .on_click(cx.listener(|this, _, window, cx| {
                                 cx.stop_propagation();
                                 this.export_image(ExportDestination::File, window, cx);
-                            })),
-                    )
-                    .child(
-                        ui::EditorButton::plain(&theme, "screenshot-share")
-                            .left_icon("icons/link.svg")
-                            .icon_size(px(16.))
-                            .disabled(exporting)
-                            .tooltip(&theme, share_tooltip)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                cx.stop_propagation();
-                                this.share_screenshot(window, cx);
                             })),
                     )
                     .child(

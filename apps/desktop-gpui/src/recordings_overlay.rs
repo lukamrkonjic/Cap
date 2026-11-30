@@ -917,6 +917,9 @@ impl Overlay {
     }
 
     fn share(&mut self, id: u64, cx: &mut Context<Self>) {
+        if !crate::ONLINE_SERVICES {
+            return;
+        }
         let Some(entry) = self.entry(id) else {
             return;
         };
@@ -1567,7 +1570,7 @@ impl OverlayView {
                         )
                     }),
             )
-            .when(!entry.audio_only, |this| {
+            .when(crate::ONLINE_SERVICES && !entry.audio_only, |this| {
                 this.child(div().absolute().bottom(px(10.)).right(px(10.)).child(
                     self.action_button(
                         ("overlay-share", id),

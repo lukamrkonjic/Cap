@@ -42,11 +42,10 @@ pub enum Step {
 }
 
 impl Step {
-    pub const ALL: [Step; 6] = [
+    pub const ALL: [Step; 5] = [
         Step::Welcome,
         Step::Permissions,
         Step::Transcription,
-        Step::Calendar,
         Step::Behavior,
         Step::Ready,
     ];

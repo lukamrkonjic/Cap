@@ -912,10 +912,9 @@ impl SettingsWindow {
 
 const SCREENSHOT_SHORTCUTS: [&str; 3] = ["screenshotArea", "screenshotWindow", "screenshotDisplay"];
 
-const RECORDING_SHORTCUTS: [&str; 8] = [
+const RECORDING_SHORTCUTS: [&str; 7] = [
     "startRecording",
     "startStudioRecording",
-    "startInstantRecording",
     "openRecordingPickerArea",
     "openRecordingPickerWindow",
     "openRecordingPickerDisplay",
@@ -1782,30 +1781,6 @@ impl SettingsWindow {
                 cx,
             ),
         );
-        recording.push(
-            self.render_outcome_panel(
-                "outcome-instant",
-                tr::settings::shortcuts::after_instant::title(),
-                tr::settings::shortcuts::after_instant::hint(),
-                &INSTANT_OUTCOMES
-                    .iter()
-                    .map(|(value, option)| {
-                        (*option, *value == self.settings.post_instant_behaviour())
-                    })
-                    .collect::<Vec<_>>(),
-                |this, index, cx| {
-                    if let Some((value, _)) = INSTANT_OUTCOMES.get(index) {
-                        let (disable_open, show_main) = value.store_values();
-                        this.settings.disable_auto_open_links = disable_open;
-                        this.settings.show_main_window_after_instant = Some(show_main);
-                        this.write_bool("disableAutoOpenLinks", disable_open, cx);
-                        this.write_bool(store::SHOW_MAIN_WINDOW_AFTER_INSTANT_KEY, show_main, cx);
-                    }
-                },
-                cx,
-            ),
-        );
-
         let cancel = vec![
             self.render_outcome_panel(
                 "outcome-cancel",
@@ -5739,12 +5714,10 @@ fn format_timestamp(value: &str) -> Option<String> {
 // Automations (automations.tsx)
 // ---------------------------------------------------------------------------
 
-const ALL_TRIGGERS: [Trigger; 7] = [
+const ALL_TRIGGERS: [Trigger; 5] = [
     Trigger::ScreenshotTaken,
     Trigger::StudioRecordingFinished,
-    Trigger::InstantRecordingFinished,
     Trigger::RecordingStarted,
-    Trigger::UploadCompleted,
     Trigger::VideoImported,
     Trigger::RecordingDeleted,
 ];
@@ -5769,11 +5742,10 @@ enum ActionType {
 }
 
 /// `ALL_ACTION_TYPES` order in automations.tsx.
-const ALL_ACTION_TYPES: [ActionType; 14] = [
+const ALL_ACTION_TYPES: [ActionType; 12] = [
     ActionType::CopyToClipboard,
     ActionType::SaveToLocation,
     ActionType::Export,
-    ActionType::Upload,
     ActionType::RevealInFileManager,
     ActionType::OpenFile,
     ActionType::RecognizeTextToClipboard,
@@ -5782,7 +5754,6 @@ const ALL_ACTION_TYPES: [ActionType; 14] = [
     ActionType::SkipEditor,
     ActionType::ApplyPreset,
     ActionType::RunCommand,
-    ActionType::Webhook,
     ActionType::DeleteLocalFiles,
 ];
 
@@ -5796,13 +5767,12 @@ enum ConditionType {
     OrganizationIs,
 }
 
-const ALL_CONDITION_TYPES: [ConditionType; 6] = [
+const ALL_CONDITION_TYPES: [ConditionType; 5] = [
     ConditionType::CaptureTargetIs,
     ConditionType::RecordingModeIs,
     ConditionType::DurationAtLeast,
     ConditionType::DurationAtMost,
     ConditionType::WindowTitleContains,
-    ConditionType::OrganizationIs,
 ];
 
 const CAPTURE_TARGETS: [(CaptureTargetKind, fn() -> &'static str); 3] = [
@@ -5820,10 +5790,8 @@ const CAPTURE_TARGETS: [(CaptureTargetKind, fn() -> &'static str); 3] = [
     ),
 ];
 
-const RECORDING_MODES: [(AutomationRecordingMode, &str); 2] = [
-    (AutomationRecordingMode::Studio, "Studio"),
-    (AutomationRecordingMode::Instant, "Instant"),
-];
+const RECORDING_MODES: [(AutomationRecordingMode, &str); 1] =
+    [(AutomationRecordingMode::Studio, "Studio")];
 
 const CLIPBOARD_SOURCES: [(ClipboardSource, fn() -> &'static str); 2] = [
     (
@@ -6038,6 +6006,23 @@ fn condition_label(kind: ConditionType) -> &'static str {
         ConditionType::WindowTitleContains => tr::settings::automations::condition::window_title(),
         ConditionType::OrganizationIs => tr::settings::automations::condition::organization(),
     }
+}
+
+fn local_automation_rule(rule: &AutomationRule) -> bool {
+    ALL_TRIGGERS.contains(&rule.trigger)
+        && rule
+            .actions
+            .iter()
+            .all(|action| ALL_ACTION_TYPES.contains(&action_type_of(action)))
+        && rule.conditions.iter().all(|condition| {
+            ALL_CONDITION_TYPES.contains(&condition_type_of(condition))
+                && !matches!(
+                    condition,
+                    Condition::RecordingModeIs {
+                        mode: AutomationRecordingMode::Instant
+                    }
+                )
+        })
 }
 
 fn action_type_of(action: &Action) -> ActionType {
@@ -6858,6 +6843,14 @@ impl SettingsWindow {
     pub(crate) fn render_automations(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let theme = self.theme;
         let loaded = self.pages.automations_loaded;
+        let visible_rules: Vec<_> = self
+            .pages
+            .automations
+            .rules
+            .iter()
+            .enumerate()
+            .filter_map(|(index, rule)| local_automation_rule(rule).then_some(index))
+            .collect();
 
         let rules_body: gpui::AnyElement = if !loaded {
             // The `Suspense` fallback.
@@ -6866,11 +6859,11 @@ impl SettingsWindow {
                 .rounded(px(10.))
                 .bg(theme.settings_fill())
                 .into_any_element()
-        } else if self.pages.automations.rules.is_empty() {
+        } else if visible_rules.is_empty() {
             self.render_automations_empty(cx).into_any_element()
         } else {
             let mut children: Vec<gpui::AnyElement> = Vec::new();
-            for index in 0..self.pages.automations.rules.len() {
+            for index in visible_rules {
                 children.push(self.render_rule_card(index, cx));
             }
             children.push(self.render_add_rule_button(cx).into_any_element());
@@ -6914,7 +6907,11 @@ impl SettingsWindow {
 
         // `grid grid-cols-2 gap-2.5`, as rows of two.
         let mut template_rows: Vec<gpui::AnyElement> = Vec::new();
-        for pair in TEMPLATES.chunks(2) {
+        let local_templates: Vec<_> = TEMPLATES
+            .iter()
+            .filter(|template| local_automation_rule(&(template.build)()))
+            .collect();
+        for pair in local_templates.chunks(2) {
             template_rows.push(
                 div()
                     .flex()

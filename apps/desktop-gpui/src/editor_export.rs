@@ -65,7 +65,7 @@ pub enum ExportDestination {
 }
 
 impl ExportDestination {
-    const ALL: &'static [Self] = &[Self::File, Self::Clipboard, Self::Link];
+    const ALL: &'static [Self] = &[Self::File, Self::Clipboard];
 
     fn label(self) -> &'static str {
         match self {
@@ -94,7 +94,6 @@ impl ExportDestination {
     fn from_slug(slug: &str) -> Self {
         match slug {
             "clipboard" => Self::Clipboard,
-            "link" => Self::Link,
             _ => Self::File,
         }
     }
@@ -1283,6 +1282,9 @@ impl EditorWindow {
         if ui.format == ExportFormatKind::Audio {
             self.start_audio_export(pretty_name, window, cx);
             return;
+        }
+        if ui.destination == ExportDestination::Link && !crate::ONLINE_SERVICES {
+            ui.set_destination(ExportDestination::File);
         }
         if ui.destination == ExportDestination::Link {
             let sign_in = SignIn::global(cx);

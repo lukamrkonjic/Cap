@@ -37,80 +37,11 @@ use crate::{
     settings_window::Page,
     store,
     ui::text_input,
-    updates,
 };
 
 /// `productName` in `tauri.conf.json`, which is what macOS renames the first
 /// submenu to.
 pub const APP_NAME: &str = "Cap";
-
-struct MenuRegistration(UpdateRow);
-
-impl Global for MenuRegistration {}
-
-/// What the Check for Update row currently says. Download progress only moves
-/// the badge, and only macOS applies it without rebuilding the menu bar, so a
-/// percentage tick never touches the menu on the other platforms.
-#[derive(Clone, PartialEq)]
-struct UpdateRow {
-    title: &'static str,
-    enabled: bool,
-    badge: Option<String>,
-}
-
-impl UpdateRow {
-    fn of(status: &updates::UpdateStatus) -> Self {
-        use updates::UpdateStatus;
-
-        let title = match status {
-            UpdateStatus::Idle => tr::menu::update::check(),
-            UpdateStatus::Checking => tr::menu::update::checking(),
-            UpdateStatus::Available { .. } => tr::menu::update::download(),
-            UpdateStatus::Downloading { .. } | UpdateStatus::Installing { .. } => {
-                tr::menu::update::downloading()
-            }
-            UpdateStatus::Ready { .. } | UpdateStatus::Installed { .. } => {
-                tr::menu::update::restart()
-            }
-        };
-        Self {
-            title,
-            enabled: !matches!(
-                status,
-                UpdateStatus::Checking
-                    | UpdateStatus::Downloading { .. }
-                    | UpdateStatus::Installing { .. }
-            ),
-            badge: update_menu_badge(status),
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn update_menu_badge(status: &updates::UpdateStatus) -> Option<String> {
-    use updates::UpdateStatus;
-
-    match status {
-        UpdateStatus::Downloading {
-            version,
-            fraction: Some(fraction),
-        } => Some(tr::menu::update::badge_progress(
-            version,
-            (fraction * 100.0).round() as u32,
-        )),
-        UpdateStatus::Available { version }
-        | UpdateStatus::Downloading { version, .. }
-        | UpdateStatus::Ready { version }
-        | UpdateStatus::Installing { version }
-        | UpdateStatus::Installed { version, .. } => Some(tr::menu::update::badge_version(version)),
-        UpdateStatus::Idle | UpdateStatus::Checking => None,
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn update_menu_badge(_: &updates::UpdateStatus) -> Option<String> {
-    None
-}
 
 /// `env!("CARGO_PKG_VERSION")`, exactly as `build_tray_menu` spells it -- this
 /// crate's version, which is the gpui app's own (0.1.x) rather than the
@@ -125,7 +56,6 @@ actions!(
     [
         /// `PredefinedMenuItem::about` -- `orderFrontStandardAboutPanel`.
         About,
-        CheckForUpdate,
         /// `PredefinedMenuItem::hide` -- ⌘H.
         HideSelf,
         /// `PredefinedMenuItem::hide_others` -- ⌥⌘H.
@@ -136,15 +66,6 @@ actions!(
         OpenSettings,
         OpenFile,
         ImportMedia,
-        Changelog,
-        HelpDashboard,
-        HelpDocs,
-        HelpFaq,
-        HelpSelfHosting,
-        HelpCenter,
-        HelpStatus,
-        HelpDiscord,
-        HelpFeedback,
         /// `PredefinedMenuItem::close_window` -- ⌘W. Present twice in the
         /// Tauri menu (File and Window), one action either way.
         CloseWindow,
@@ -172,9 +93,6 @@ pub fn init(cx: &mut App) {
         cx.spawn(async move |_| platform::show_about_panel(APP_NAME, app_version()))
             .detach();
     });
-    cx.on_action(|_: &CheckForUpdate, cx: &mut App| {
-        updates::check_manually(cx);
-    });
     cx.on_action(|_: &HideSelf, cx: &mut App| cx.hide());
     cx.on_action(|_: &HideOthers, cx: &mut App| cx.hide_other_apps());
     cx.on_action(|_: &Quit, cx: &mut App| quit(QuitSource::AppMenu, cx));
@@ -201,21 +119,6 @@ pub fn init(cx: &mut App) {
     });
     cx.on_action(|_: &ImportMedia, cx: &mut App| {
         crate::import::pick_and_import_media(cx);
-    });
-    cx.on_action(|_: &Changelog, cx: &mut App| {
-        app_windows::open_settings(crate::settings_window::Page::Changelog, cx)
-    });
-    cx.on_action(|_: &HelpDashboard, cx: &mut App| {
-        cx.open_url(&format!("{}/dashboard", crate::auth::server_url()));
-    });
-    cx.on_action(|_: &HelpDocs, cx: &mut App| cx.open_url("https://cap.so/docs"));
-    cx.on_action(|_: &HelpFaq, cx: &mut App| cx.open_url("https://cap.so/faq"));
-    cx.on_action(|_: &HelpSelfHosting, cx: &mut App| cx.open_url("https://cap.so/self-hosting"));
-    cx.on_action(|_: &HelpCenter, cx: &mut App| cx.open_url("https://help.cap.so/"));
-    cx.on_action(|_: &HelpStatus, cx: &mut App| cx.open_url("https://cap.openstatus.dev/"));
-    cx.on_action(|_: &HelpDiscord, cx: &mut App| cx.open_url("https://cap.link/discord"));
-    cx.on_action(|_: &HelpFeedback, cx: &mut App| {
-        app_windows::open_settings(crate::settings_window::Page::Feedback, cx)
     });
     cx.on_action(|_: &CloseWindow, cx: &mut App| close_key_window(cx));
     cx.on_action(|_: &Minimize, cx: &mut App| with_key_native(cx, platform::minimize_native));
@@ -254,7 +157,6 @@ pub fn init(cx: &mut App) {
         with_key_native(cx, platform::toggle_fullscreen_native)
     });
 
-    cx.set_global(MenuRegistration(UpdateRow::of(&updates::status(cx))));
     install_menus(cx);
     MENUS_INSTALLED.store(true, Ordering::Relaxed);
     #[cfg(target_os = "macos")]
@@ -286,49 +188,11 @@ fn register_system_menus() {
     );
 }
 
-pub(crate) fn refresh_update_menu(cx: &mut App) {
-    if !cx.has_global::<MenuRegistration>() {
-        return;
-    }
-
-    let row = UpdateRow::of(&updates::status(cx));
-    if cx.global::<MenuRegistration>().0 == row {
-        return;
-    }
-    cx.global_mut::<MenuRegistration>().0 = row.clone();
-
-    #[cfg(target_os = "macos")]
-    platform::set_update_menu_item(row.title, row.badge.as_deref(), row.enabled);
-    #[cfg(not(target_os = "macos"))]
-    install_menus(cx);
-}
-
-pub(crate) fn reapply_update_row(cx: &mut App) {
-    if !cx.has_global::<MenuRegistration>() {
-        return;
-    }
-    let row = UpdateRow::of(&updates::status(cx));
-    cx.global_mut::<MenuRegistration>().0 = row.clone();
-    #[cfg(target_os = "macos")]
-    platform::set_update_menu_item(row.title, row.badge.as_deref(), row.enabled);
-    #[cfg(not(target_os = "macos"))]
-    install_menus(cx);
-}
-
 fn install_menus(cx: &mut App) {
-    let update_status = updates::status(cx);
     let settings_enabled = !crate::app_windows::onboarding_is_open(cx);
-    cx.set_menus(build_menus(&update_status, settings_enabled));
+    cx.set_menus(build_menus(settings_enabled));
     #[cfg(target_os = "macos")]
-    {
-        platform::patch_standard_application_menu();
-        // The badge lives only on the native item, so a rebuilt menu bar
-        // (a language change, onboarding finishing) needs it put back.
-        let row = UpdateRow::of(&update_status);
-        if row.badge.is_some() {
-            platform::set_update_menu_item(row.title, row.badge.as_deref(), row.enabled);
-        }
-    }
+    platform::patch_standard_application_menu();
 }
 
 pub(crate) fn bindings() -> Vec<KeyBinding> {
@@ -347,20 +211,13 @@ fn settings_shortcut_allowed(idle: bool, onboarding_open: bool, hotkeys_paused: 
     idle && !onboarding_open && !hotkeys_paused
 }
 
-/// The menu bar model.
-///
-/// One-to-one with `build_macos_app_menu`, including the empty Help submenu
-/// (`Submenu::with_id_and_items(.., HELP_SUBMENU_ID, "Help", true, &[])`).
-pub fn build_menus(update_status: &updates::UpdateStatus, settings_enabled: bool) -> Vec<Menu> {
-    let update_row = UpdateRow::of(update_status);
-
+pub fn build_menus(settings_enabled: bool) -> Vec<Menu> {
     vec![
         Menu {
             name: APP_NAME.into(),
             disabled: false,
             items: vec![
                 MenuItem::action(tr::menu::app::about(), About),
-                MenuItem::action(update_row.title, CheckForUpdate).disabled(!update_row.enabled),
                 MenuItem::separator(),
                 MenuItem::action(tr::menu::app::settings(), OpenSettings)
                     .disabled(!settings_enabled),
@@ -430,23 +287,6 @@ pub fn build_menus(update_status: &updates::UpdateStatus, settings_enabled: bool
                 MenuItem::action(tr::menu::window::zoom(), Zoom),
                 MenuItem::separator(),
                 MenuItem::action(tr::menu::window::close_window(), CloseWindow),
-            ],
-        },
-        Menu {
-            name: tr::menu::help::title().into(),
-            disabled: false,
-            items: vec![
-                MenuItem::action(tr::menu::help::feedback(), HelpFeedback),
-                MenuItem::separator(),
-                MenuItem::action(tr::menu::help::changelog(), Changelog),
-                MenuItem::separator(),
-                MenuItem::action(tr::menu::help::dashboard(), HelpDashboard),
-                MenuItem::action(tr::menu::help::documentation(), HelpDocs),
-                MenuItem::action(tr::menu::help::faq(), HelpFaq),
-                MenuItem::action(tr::menu::help::self_hosting(), HelpSelfHosting),
-                MenuItem::action(tr::menu::help::help_center(), HelpCenter),
-                MenuItem::action(tr::menu::help::system_status(), HelpStatus),
-                MenuItem::action(tr::menu::help::discord(), HelpDiscord),
             ],
         },
     ]
@@ -1065,41 +905,6 @@ fn visible_window_classes(cx: &mut App) -> (bool, bool) {
 mod tests {
     use super::*;
 
-    #[gpui::test]
-    fn dashboard_menu_uses_the_current_server(cx: &mut gpui::TestAppContext) {
-        let directory = tempfile::tempdir().unwrap();
-        store::set_test_tauri_store_path(Some(directory.path().join("store.json")));
-        cx.update(init);
-        let cases = [
-            (None, "https://cap.so/dashboard"),
-            (
-                Some("https://cap.example.com/"),
-                "https://cap.example.com/dashboard",
-            ),
-            (
-                Some("http://localhost:3000"),
-                "http://localhost:3000/dashboard",
-            ),
-            (Some(""), "https://cap.so/dashboard"),
-        ];
-        let mut opened = Vec::new();
-        for (server, _) in cases {
-            if let Some(server) = server {
-                assert!(store::set_store_setting(
-                    store::GENERAL_SETTINGS,
-                    "serverUrl",
-                    serde_json::Value::String(server.into()),
-                ));
-            }
-            cx.update(|cx| cx.dispatch_action(&HelpDashboard));
-            opened.push(cx.opened_url());
-        }
-        store::set_test_tauri_store_path(None);
-        for (actual, (_, expected)) in opened.iter().zip(cases) {
-            assert_eq!(actual.as_deref(), Some(expected));
-        }
-    }
-
     #[test]
     fn closing_the_main_window_asks_during_a_meeting_like_quit_does() {
         assert!(source_confirms_meeting(QuitSource::AppMenu));
@@ -1457,11 +1262,8 @@ mod tests {
     }
 
     #[test]
-    fn menu_bar_includes_native_and_cap_destinations() {
-        let menus: Vec<_> = build_menus(&updates::UpdateStatus::Idle, true)
-            .iter()
-            .map(describe)
-            .collect();
+    fn menu_bar_includes_local_commands() {
+        let menus: Vec<_> = build_menus(true).iter().map(describe).collect();
         let expected_file_items = vec![
             "Open File…".into(),
             "Import Media…".into(),
@@ -1475,7 +1277,6 @@ mod tests {
                     "Cap".to_string(),
                     vec![
                         "About Cap".to_string(),
-                        "Check for Update".into(),
                         "-".into(),
                         tr::menu::app::settings().into(),
                         "-".into(),
@@ -1510,143 +1311,8 @@ mod tests {
                         "Close Window".into(),
                     ]
                 ),
-                (
-                    "Help".into(),
-                    vec![
-                        "Give Feedback…".into(),
-                        "-".into(),
-                        "Changelog".into(),
-                        "-".into(),
-                        "Dashboard".into(),
-                        "Documentation".into(),
-                        "FAQ".into(),
-                        "Self-hosting".into(),
-                        "Help Center".into(),
-                        "System Status".into(),
-                        "Join Discord Community".into(),
-                    ],
-                ),
             ]
         );
-    }
-
-    /// The row is the second item of the App menu (`menu_bar_...` pins that
-    /// order); it greys out while a check or download is running so a second
-    /// click cannot fire another one.
-    #[test]
-    fn the_update_row_greys_out_while_busy() {
-        fn row(status: &updates::UpdateStatus) -> (String, bool) {
-            let menus = build_menus(status, true);
-            match &menus[0].items[1] {
-                MenuItem::Action { name, disabled, .. } => (name.to_string(), *disabled),
-                _ => panic!("the update row is an action"),
-            }
-        }
-
-        assert_eq!(
-            row(&updates::UpdateStatus::Idle),
-            ("Check for Update".to_string(), false)
-        );
-        assert_eq!(
-            row(&updates::UpdateStatus::Checking),
-            ("Checking for Update…".to_string(), true)
-        );
-        assert_eq!(
-            row(&updates::UpdateStatus::Downloading {
-                version: semver::Version::parse("0.4.0").unwrap(),
-                fraction: Some(0.42),
-            }),
-            ("Downloading update…".to_string(), true)
-        );
-        assert_eq!(
-            row(&updates::UpdateStatus::Installing {
-                version: semver::Version::parse("0.4.0").unwrap(),
-            }),
-            ("Downloading update…".to_string(), true)
-        );
-    }
-
-    /// The version lives only in the badge, and a percentage tick changes
-    /// nothing else -- that is what keeps a download from reinstalling the
-    /// menu bar on every progress event.
-    #[test]
-    fn the_update_row_keeps_the_version_out_of_the_title() {
-        use semver::Version;
-        use updates::UpdateStatus;
-
-        let version = Version::parse("0.4.0").unwrap();
-        let downloading = |fraction| UpdateStatus::Downloading {
-            version: version.clone(),
-            fraction,
-        };
-
-        let available = UpdateRow::of(&UpdateStatus::Available {
-            version: version.clone(),
-        });
-        let cold = UpdateRow::of(&downloading(None));
-        let warm = UpdateRow::of(&downloading(Some(0.42)));
-        assert_eq!(available.title, "Download update…");
-        assert!(available.enabled);
-        assert_eq!(cold.title, "Downloading update…");
-        assert!(!cold.enabled);
-        assert_eq!(warm.title, "Downloading update…");
-        assert!(!warm.enabled);
-
-        let ready = UpdateRow::of(&UpdateStatus::Ready {
-            version: version.clone(),
-        });
-        let installed = UpdateRow::of(&UpdateStatus::Installed {
-            version: version.clone(),
-            executable: std::path::PathBuf::from("/Applications/Cap.app"),
-        });
-        assert_eq!(ready.title, "Restart to update…");
-        assert_eq!(installed.title, ready.title);
-        assert_eq!(installed.badge, ready.badge);
-
-        let installing = UpdateRow::of(&UpdateStatus::Installing {
-            version: version.clone(),
-        });
-        assert_eq!(installing.title, "Downloading update…");
-        assert!(!installing.enabled);
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn the_update_badge_shows_the_version_and_live_progress() {
-        use semver::Version;
-        use updates::UpdateStatus;
-
-        let version = Version::parse("0.4.0").unwrap();
-        let badge = |status| UpdateRow::of(&status).badge;
-
-        assert_eq!(
-            badge(UpdateStatus::Available {
-                version: version.clone(),
-            }),
-            Some("v0.4.0".to_string())
-        );
-        assert_eq!(
-            badge(UpdateStatus::Downloading {
-                version: version.clone(),
-                fraction: None,
-            }),
-            Some("v0.4.0".to_string())
-        );
-        assert_eq!(
-            badge(UpdateStatus::Downloading {
-                version: version.clone(),
-                fraction: Some(0.42),
-            }),
-            Some("v0.4.0 · 42%".to_string())
-        );
-        assert_eq!(
-            badge(UpdateStatus::Ready {
-                version: version.clone(),
-            }),
-            Some("v0.4.0".to_string())
-        );
-        assert_eq!(badge(UpdateStatus::Idle), None);
-        assert_eq!(badge(UpdateStatus::Checking), None);
     }
 
     /// `sync_macos_dock_visibility`'s three branches.

@@ -2532,6 +2532,11 @@ impl EditorWindow {
                 this.spawn_transcript_generation_poll(cx);
             }))
             .into_any_element()
+        } else if !crate::ONLINE_SERVICES {
+            div()
+                .text_size(px(12.))
+                .child("The local speech model is missing. Extract the full portable package.")
+                .into_any_element()
         } else {
             let percent = download.map_or(0, |download| {
                 download.progress.clamp(0.0, 100.0).round() as u32

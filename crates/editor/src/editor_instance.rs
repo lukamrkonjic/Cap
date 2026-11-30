@@ -1112,6 +1112,13 @@ impl EditorInstance {
     /// imported-audio waveforms read their samples through this so they share
     /// playback's decode cache instead of decoding the files a second time.
     pub async fn load_music_tracks_for(&self, project: ProjectConfiguration) -> crate::MusicTracks {
+        if project
+            .timeline
+            .as_ref()
+            .is_none_or(|timeline| timeline.audio_segments.is_empty())
+        {
+            return crate::MusicTracks::default();
+        }
         let project_path = self.project_path.clone();
         let cache = self.music_cache.clone();
 

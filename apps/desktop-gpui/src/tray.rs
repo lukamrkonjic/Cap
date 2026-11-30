@@ -511,7 +511,6 @@ fn mode_submenu(mode: Mode) -> Entry {
         icon: None,
         items: vec![
             label(Mode::Studio, tr::tray::mode::studio()),
-            label(Mode::Instant, tr::tray::mode::instant()),
             label(Mode::Screenshot, tr::tray::mode::screenshot()),
         ],
     }
@@ -631,7 +630,6 @@ pub fn build_menu(mode: Mode, previous: &[PreviousItem], version: &str) -> Vec<E
         TrayItem::OpenSettings,
         "settings",
     ));
-    entries.push(Entry::item(tr::tray::upload_logs(), TrayItem::UploadLogs));
     entries.push(Entry::Separator);
 
     if cfg!(target_os = "macos") {
@@ -700,7 +698,7 @@ fn current_menu_entries(cx: &App, mode: Mode, previous: &[PreviousItem]) -> Vec<
         return build_onboarding_menu(crate::menus::app_version());
     }
     let mut entries = build_menu(mode, previous, crate::menus::app_version());
-    if LOGS_UPLOADING.load(Ordering::Acquire) {
+    if crate::ONLINE_SERVICES && LOGS_UPLOADING.load(Ordering::Acquire) {
         mark_logs_uploading(&mut entries);
     }
     let meeting = meetings::state(cx);
@@ -725,6 +723,9 @@ fn mark_logs_uploading(entries: &mut [Entry]) {
 /// `TrayItem::UploadLogs` (`src-tauri/src/tray.rs:988-1004`), through the
 /// upload Settings > Feedback uses, with the result in an alert.
 fn upload_logs(cx: &mut App) {
+    if !crate::ONLINE_SERVICES {
+        return;
+    }
     if LOGS_UPLOADING.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -893,13 +894,8 @@ pub(crate) fn open_previous_item(path: PathBuf, cx: &mut App) {
             cx.activate(true);
         }
         RecordingMetaInner::Instant(_) => {
-            if let Some(sharing) = &meta.sharing {
-                cx.open_url(&sharing.link);
-            } else {
-                let mp4 = path.join("content/output.mp4");
-                if mp4.exists() {
-                    library::open_with_system(&mp4, cx);
-                }
+            if let Some(media) = library::local_legacy_video(&path) {
+                library::open_with_system(&media, cx);
             }
         }
     }
@@ -1447,7 +1443,7 @@ mod mac {
         if std::ptr::eq(png.as_ptr(), STOP_ICON.as_ptr()) {
             return "stop";
         }
-        for mode in [Mode::Studio, Mode::Instant, Mode::Screenshot] {
+        for mode in Mode::LOCAL_MODES {
             if std::ptr::eq(png.as_ptr(), mode_icon(mode).as_ptr()) {
                 return match mode {
                     Mode::Studio => "studio",

@@ -232,6 +232,9 @@ pub fn set_debug_access(access: Option<(AiAccess, bool)>) {
 
 impl Meetings {
     pub fn ai_access(&self) -> AiAccess {
+        if !crate::ONLINE_SERVICES {
+            return AiAccess::Unavailable;
+        }
         #[cfg(debug_assertions)]
         if let Some((access, _)) = debug_access() {
             return access;

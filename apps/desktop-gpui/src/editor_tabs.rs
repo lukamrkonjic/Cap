@@ -192,6 +192,14 @@ pub struct CaptionModel {
 }
 
 /// `MODEL_OPTIONS` (`CaptionsTab.tsx:87-116`).
+const BASE_CAPTION_MODEL: CaptionModel = CaptionModel {
+    name: "base",
+    label: || "Whisper Base",
+    model_name: "whisper.cpp base",
+    size: "148 MB",
+    description: || "Multilingual transcription on this device",
+};
+
 pub static CAPTION_MODELS: &[CaptionModel] = &[
     CaptionModel {
         name: "best",
@@ -221,16 +229,16 @@ pub static CAPTION_MODELS: &[CaptionModel] = &[
         size: "1.5GB",
         description: tr::editor::tabs::captions::model::medium_description,
     },
+    BASE_CAPTION_MODEL,
 ];
 
 /// `availableModelOptions` (`CaptionsTab.tsx:416-420`): the two Parakeet
 /// entries are hidden on Intel macOS.
-pub fn available_caption_models() -> &'static [CaptionModel] {
-    if transcription::supports_parakeet() {
-        CAPTION_MODELS
-    } else {
-        &CAPTION_MODELS[2..]
-    }
+pub fn available_caption_models() -> Vec<&'static CaptionModel> {
+    CAPTION_MODELS
+        .iter()
+        .filter(|model| transcription::model_files_present(model.name))
+        .collect()
 }
 
 /// `LANGUAGE_OPTIONS` (`CaptionsTab.tsx:118-148`), de-duplicated: the array
@@ -3078,7 +3086,7 @@ impl EditorWindow {
             .find(|(weight, _)| *weight == settings.font_weight)
             .map_or(tr::editor::tabs::weight::bold(), |(_, label)| label());
 
-        let model_downloaded = snapshot.downloaded.contains(model.name);
+        let model_downloaded = transcription::model_files_present(model.name);
         let active_download = snapshot
             .download
             .as_ref()
@@ -3228,30 +3236,36 @@ impl EditorWindow {
                                     .text_size(px(12.))
                                     .text_color(Hsla::from(theme.gray_10))
                                     .truncate()
-                                    .child(SharedString::from(
-                                        tr::editor::tabs::captions::model_downloaded(
-                                            (model.label)(),
-                                        ),
-                                    )),
+                                    .child(SharedString::from(format!(
+                                        "{} is ready",
+                                        (model.label)()
+                                    ))),
                             ),
                     )
-                    .child(
-                        ui::Button::plain(
-                            &theme,
-                            "caption-delete",
-                            ui::ButtonVariant::Gray,
-                            ui::ButtonSize::Sm,
-                        )
-                        .icon("icons/trash.svg")
-                        .label(if deleting {
-                            tr::editor::tabs::captions::deleting()
-                        } else {
-                            tr::editor::tabs::captions::delete()
-                        })
-                        .disabled(generating || is_downloading || deleting)
-                        .on_click(cx.listener(|this, _, _window, cx| {
-                            this.delete_caption_model(cx);
-                        })),
+                    .when(
+                        model.name != "base" || transcription::bundled_base_model().is_none(),
+                        |row| {
+                            row.child(
+                                ui::Button::plain(
+                                    &theme,
+                                    "caption-delete",
+                                    ui::ButtonVariant::Gray,
+                                    ui::ButtonSize::Sm,
+                                )
+                                .icon("icons/trash.svg")
+                                .label(if deleting {
+                                    tr::editor::tabs::captions::deleting()
+                                } else {
+                                    tr::editor::tabs::captions::delete()
+                                })
+                                .disabled(generating || is_downloading || deleting)
+                                .on_click(cx.listener(
+                                    |this, _, _window, cx| {
+                                        this.delete_caption_model(cx);
+                                    },
+                                )),
+                            )
+                        },
                     ),
             );
             if let Some(error) = snapshot.generation_error.clone() {
@@ -3281,6 +3295,10 @@ impl EditorWindow {
                 );
             }
             column
+        } else if !crate::ONLINE_SERVICES {
+            div()
+                .text_size(px(12.))
+                .child("The local speech model is missing. Extract the full portable package.")
         } else {
             let download_button = ui::Button::plain(
                 &theme,
@@ -3871,8 +3889,10 @@ impl EditorWindow {
         let models = available_caption_models();
         models
             .iter()
+            .copied()
             .find(|model| model.name == self.sidebar.caption_model)
-            .unwrap_or(&models[0])
+            .or_else(|| models.first().copied())
+            .unwrap_or(&BASE_CAPTION_MODEL)
     }
 
     /// The Captions tab's `onMount` (`CaptionsTab.tsx:557-615`): scan the
@@ -4664,7 +4684,7 @@ mod tests {
         // `MODEL_OPTIONS` (`CaptionsTab.tsx:87-116`): two Parakeet entries in
         // front of the two Whisper ones, so the Intel-macOS slice keeps
         // exactly the Whisper pair.
-        assert_eq!(CAPTION_MODELS.len(), 4);
+        assert_eq!(CAPTION_MODELS.len(), 5);
         assert_eq!(CAPTION_MODELS[0].name, "best");
         assert_eq!(CAPTION_MODELS[1].name, "best-max");
         assert_eq!(CAPTION_MODELS[2].name, "small");

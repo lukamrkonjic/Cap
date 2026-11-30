@@ -4125,6 +4125,16 @@ impl EditorWindow {
     /// the 3D panel's "on the playhead" pose marker, which is only redrawn
     /// when it changes. Playing and handoff seeks keep the full invalidation.
     fn scrub_to_time(&mut self, time: f64, cx: &mut Context<Self>) {
+        let fps = f64::from(EDITOR_PREVIEW_FPS);
+        let target_frame = (time.clamp(0.0, self.total_duration()) * fps).round() as u32;
+        let current_frame = (self.playhead * fps).round() as u32;
+        if !self.playing
+            && !self.preparing_transport_active()
+            && self.ordinary_handoff_frame.is_none()
+            && target_frame == current_frame
+        {
+            return;
+        }
         let poses = self.camera3d_poses_at_playhead();
         if !self.apply_seek(time) {
             return;
@@ -11779,9 +11789,6 @@ impl EditorWindow {
                             })),
                     )
                     .child(div().w(px(6.)).flex_none())
-                    .when(self.sharing.is_some(), |group| {
-                        group.child(self.render_reupload_button(cx))
-                    })
                     .child(self.render_export_button(cx))
                     .relative()
                     .children((!self.visual_ready()).then(|| {

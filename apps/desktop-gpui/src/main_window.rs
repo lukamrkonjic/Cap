@@ -33,7 +33,6 @@ use crate::{
 };
 use gpui::{Entity, Task};
 
-
 /// How long the mode panel's doodles take to draw in. After this they render
 /// still, so an open panel stops asking for frames.
 const MODE_INFO_DRAW_DURATION: std::time::Duration = std::time::Duration::from_millis(1900);
@@ -115,8 +114,7 @@ pub enum Mode {
 
 fn recording_mode_for(mode: Mode) -> Option<recording::RecordingMode> {
     match mode {
-        Mode::Instant => Some(recording::RecordingMode::Instant),
-        Mode::Studio => Some(recording::RecordingMode::Studio),
+        Mode::Studio | Mode::Instant => Some(recording::RecordingMode::Studio),
         Mode::Screenshot => None,
     }
 }
@@ -134,6 +132,15 @@ fn effective_recording_mode(
 }
 
 impl Mode {
+    pub(crate) const LOCAL_MODES: [Self; 2] = [Self::Studio, Self::Screenshot];
+
+    pub(crate) fn local(self) -> Self {
+        match self {
+            Self::Instant => Self::Studio,
+            mode => mode,
+        }
+    }
+
     /// `cap_recording::RecordingMode`'s serialized spelling -- the value the
     /// store's `recording_settings.mode` holds, shared with the Tauri app.
     pub fn slug(self) -> &'static str {
@@ -159,14 +166,15 @@ impl Mode {
         crate::store::recording_mode_slug()
             .as_deref()
             .and_then(Self::from_slug)
-            .unwrap_or(Self::Instant)
+            .map(Self::local)
+            .unwrap_or(Self::Studio)
     }
 
     /// The mode a "Record …" shortcut or tray item records in: this one, or
     /// Studio when this is Screenshot, so a Record command always records.
     pub fn for_recording(self) -> Self {
         match self {
-            Self::Screenshot => Self::Studio,
+            Self::Instant | Self::Screenshot => Self::Studio,
             mode => mode,
         }
     }
@@ -1139,7 +1147,6 @@ pub struct MainWindow {
     recovery_pending: bool,
     recovery_scan_task: Option<Task<()>>,
     recovery_action_task: Option<Task<()>>,
-    plan: PlanBadge,
     /// Display/window thumbnails and app icons for the target cards. See
     /// `target_thumbnails::ThumbnailCache` for why this is per-view rather
     /// than an app global.
@@ -1160,27 +1167,6 @@ pub struct MainWindow {
     pub(crate) keyboard_nav: bool,
     _keyboard_nav: gpui::Subscription,
     pub(crate) meeting_row: crate::meetings_ui::main_row::MeetingRow,
-}
-
-/// `createLicenseQuery` (`utils/queries.ts:257-273`): pro from the auth
-/// plan first, then a commercial license, then personal.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum PlanBadge {
-    Personal,
-    Pro,
-    Commercial,
-}
-
-impl PlanBadge {
-    fn current() -> Self {
-        if crate::store::auth_snapshot().is_upgraded() {
-            Self::Pro
-        } else if crate::store::commercial_license().is_some() {
-            Self::Commercial
-        } else {
-            Self::Personal
-        }
-    }
 }
 
 impl MainWindow {
@@ -1485,7 +1471,6 @@ impl MainWindow {
             recovery_pending: false,
             recovery_scan_task: None,
             recovery_action_task: None,
-            plan: PlanBadge::current(),
             thumbnails: target_thumbnails::ThumbnailCache::default(),
             display_thumbnail_task: None,
             window_thumbnail_task: None,
@@ -2248,6 +2233,7 @@ impl MainWindow {
     /// select window all land here, so there is one place a mode change
     /// happens.
     pub fn set_mode(&mut self, mode: Mode, cx: &mut Context<Self>) {
+        let mode = mode.local();
         self.clear_mode_hover();
         cx.notify();
         if self.is_preparing_recording()
@@ -2597,7 +2583,7 @@ impl MainWindow {
         capture_mode: Option<Mode>,
         cx: &mut Context<Self>,
     ) {
-        self.capture_mode = capture_mode;
+        self.capture_mode = capture_mode.map(Mode::local);
         if kind == TargetType::Window {
             self.selected_window = match auto_window_title() {
                 Some(title) => self
@@ -2718,18 +2704,6 @@ impl MainWindow {
                 None => return,
             }
         };
-        if mode == recording::RecordingMode::Instant && !crate::store::auth_snapshot().signed_in() {
-            let kind = match &target {
-                ScreenCaptureTarget::Display { .. } => TargetType::Display,
-                ScreenCaptureTarget::Window { .. } => TargetType::Window,
-                ScreenCaptureTarget::Area { .. } => TargetType::Area,
-                ScreenCaptureTarget::CameraOnly => TargetType::CameraOnly,
-                ScreenCaptureTarget::AudioOnly => TargetType::AudioOnly,
-            };
-            self.show_sign_in_prompt_for(kind, requested, cx);
-            cx.defer(app_windows::show_main_window);
-            return;
-        }
         if target.is_audio_only() && self.microphone.is_none() && !self.system_audio {
             self.session.update(cx, |session, cx| {
                 session.error = Some(tr::main::error::audio_only_needs_audio().into());
@@ -3349,7 +3323,7 @@ impl Render for MainWindow {
             ui::keyboard_nav::leave(window, cx);
         }
         self.keyboard_nav = ui::keyboard_nav::active(window, cx);
-        let mode_info_focused = [Mode::Instant, Mode::Studio, Mode::Screenshot]
+        let mode_info_focused = Mode::LOCAL_MODES
             .into_iter()
             .zip(&self.mode_info_focus)
             .find(|(_, focus)| self.keyboard_nav && focus.is_focused(window))
@@ -4247,10 +4221,6 @@ impl MainWindow {
                     },
                 )),
             )
-            .when(
-                self.session.read(cx).editor_recording_target().is_none(),
-                |this| this.child(self.render_plan_badge()),
-            )
             // Keep drag handlers off the header root: starting native dragging
             // on a button's mouse-down consumes its later click.
             .child(div().id("drag-region").flex_1().min_w_0().h_full().when(
@@ -4968,7 +4938,6 @@ impl MainWindow {
     }
 
     pub(crate) fn show_recorder(&mut self, cx: &mut Context<Self>) {
-        self.plan = PlanBadge::current();
         cx.notify();
         if self.panel.is_some() {
             self.close_panel(cx);
@@ -5570,7 +5539,7 @@ impl MainWindow {
         let item = &row.item;
         let path = item.path.clone();
         let studio = item.mode == library::RecordingMode::Studio;
-        let sharing = item.sharing.clone();
+        let local_video = library::local_legacy_video(&path);
         let mode = item.mode;
         let active = self
             .session
@@ -5604,8 +5573,8 @@ impl MainWindow {
                 if studio && opens_editor {
                     let path = path.clone();
                     cx.defer(move |cx| app_windows::open_editor(path, cx));
-                } else if !studio && let Some(url) = &sharing {
-                    cx.open_url(url);
+                } else if !studio && let Some(video) = &local_video {
+                    library::open_with_system(video, cx);
                 } else if !studio {
                     library::open_recording_folder(&path, mode, cx);
                 }
@@ -6951,7 +6920,7 @@ impl MainWindow {
         let detail = crate::onboarding_window::mode_detail(shown);
 
         let cards = div().flex().flex_row().gap(px(6.)).w_full().children(
-            [Mode::Instant, Mode::Studio, Mode::Screenshot]
+            Mode::LOCAL_MODES
                 .into_iter()
                 .enumerate()
                 .map(|(index, mode)| {
@@ -7334,52 +7303,6 @@ impl MainWindow {
             )
     }
 
-    /// The plan badge: Personal is `text-[0.6rem] ml-2 rounded-lg border
-    /// border-gray-5 px-1 py-0.5 bg-gray-3 hover:bg-gray-5`, a button; Pro and
-    /// Commercial are a non-interactive span on `--blue-400`. Which one
-    /// applies is [`PlanBadge::current`], the license query's resolution.
-    fn render_plan_badge(&self) -> impl IntoElement {
-        let theme = self.theme;
-
-        let badge = div()
-            .id("plan-badge")
-            .when(cfg!(target_os = "windows"), |this| this.occlude())
-            .flex()
-            .items_center()
-            .flex_shrink_0()
-            .ml(px(4.))
-            .h(px(18.))
-            .px(px(6.))
-            .rounded(px(6.))
-            .text_size(px(10.5))
-            .line_height(px(14.));
-
-        match self.plan {
-            PlanBadge::Personal => badge
-                .tab_index(0)
-                .when(self.keyboard_nav, ui::keyboard_nav::ring)
-                .role(gpui::Role::Button)
-                .aria_label(tr::main::plan::personal())
-                .border_1()
-                .border_color(theme.body_border(5))
-                .bg(theme.body_fill(3))
-                .text_color(theme.gray_12)
-                .child(tr::main::plan::personal())
-                .hover(|style| style.bg(theme.body_hover_fill(5)))
-                .on_click(|_, _, cx| {
-                    cx.open_url(crate::auth::PRICING_URL);
-                }),
-            PlanBadge::Pro | PlanBadge::Commercial => badge
-                .bg(theme.blue_9)
-                .text_color(gpui::white())
-                .child(if self.plan == PlanBadge::Commercial {
-                    tr::main::plan::commercial()
-                } else {
-                    "Pro"
-                }),
-        }
-    }
-
     /// This goes through `img()`, not `svg()`. The two take different paths in
     /// gpui: `svg()` keeps only the alpha and tints it with one colour, which
     /// would flatten the badge, the three blue rings and the wordmark into a
@@ -7581,7 +7504,6 @@ impl MainWindow {
             .p(px(3.))
             .rounded_full()
             .bg(glass_tint(theme, 0.06, 0.09))
-            .child(button(Mode::Instant, "mode-instant", 0))
             .child(button(Mode::Studio, "mode-studio", 1))
             .child(button(Mode::Screenshot, "mode-screenshot", 2))
             // `absolute -left-1.5 -top-2 p-1 rounded-full bg-gray-5`, hanging
@@ -8565,7 +8487,7 @@ mod recording_start_permit_tests {
     #[test]
     fn record_commands_record_whatever_the_saved_mode() {
         assert_eq!(Mode::Studio.for_recording(), Mode::Studio);
-        assert_eq!(Mode::Instant.for_recording(), Mode::Instant);
+        assert_eq!(Mode::Instant.for_recording(), Mode::Studio);
         assert_eq!(Mode::Screenshot.for_recording(), Mode::Studio);
     }
 

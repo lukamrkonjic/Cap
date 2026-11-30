@@ -81,74 +81,11 @@ gpui's dependencies need 1.89+ (`smol_str` 0.3.6, `cosmic-text` 0.19). CI and
 release builds use 1.95.0 explicitly. The nearest toolchain file wins, so the
 CLI and the shared crates keep building on 1.88.0.
 
-## Shipping and updates
+## Cap Local for Windows
 
-### How Cap is packaged
+The portable package contains Cap.exe, its native libraries, the recording muxer, and the multilingual Whisper Base model. Extract the whole archive and run Cap.exe. The app reads the existing Cap recordings and preferences under the Windows user profile. Studio, screenshots, the editor, file and clipboard export, and transcription run locally.
 
-`tauri.conf.json` in this directory is a **packaging** config only — nothing
-here links the Tauri runtime. `scripts/bundle-gpui.mjs` builds `cap-gpui`
-(`scripts/build-gpui-binary.sh release <target>`), stages it as the main
-binary `Cap`/`Cap.exe`, and runs `tauri bundle` against this crate
-(`TAURI_APP_PATH`). Reusing the bundler keeps every artifact byte-compatible
-with what installed copies of the Tauri app already update through:
-
-- the same identity (`Cap`, `so.cap.desktop`, main binary `Cap`), so the macOS
-  bundle, the NSIS uninstall key and install folder, and the `cap` deb package
-  are the ones already on disk, and permissions and data carry over;
-- the same updater artifacts — `Cap.app.tar.gz`, the NSIS `-setup.exe`, the
-  deb and the AppImage — signed with the same updater key and published under
-  the platform names (`darwin-aarch64`, `windows-x86_64`, `linux-x86_64-deb`,
-  …) every existing install already polls.
-
-The update to 0.6.1 is therefore installed by the Tauri updater of whatever
-build the user has; it simply lands this app in place.
-
-The bundle carries `cap-muxer` and `cap-cli` only: `cap-exporter` was a
-byte-identical copy of `cap-cli`, and the self-test now runs `cap-cli`
-directly. Release sidecars are built without debug info and stripped.
-
-After `tauri bundle`, the release shrinks every artifact without changing a
-byte of what gets installed:
-
-- `scripts/finalize-linux-gpui-packages.mjs` drops the WebKitGTK and GTK
-  dependencies the Tauri CLI always adds, links the duplicate
-  `libonnxruntime.so` to its `.so.1`, recompresses the deb with a 192 MiB xz
-  window and the RPM with zstd level 22, and re-signs both.
-- `scripts/finalize-linux-appimage.mjs` (`webview: false`) prunes the AppImage
-  to the libraries its binaries actually load.
-- `scripts/finalize-macos-packages.mjs` recompresses `Cap.app.tar.gz` with
-  zopfli (still plain gzip for every updater) and converts the disk image to
-  LZMA, keeping the original if conversion or signing fails.
-- `packaging/windows/installer-hooks.nsh` gives the NSIS installer a 128 MB
-  LZMA window, so `cap-cli.exe` compresses against `Cap.exe`. The NSIS install hook (`packaging/windows/installer-hooks.nsh`)
-deletes the Tauri-era `cap-gpui.exe`, `cap-exporter.exe` and Rive assets an
-update in place would otherwise leave behind. Before copying files, and before
-uninstalling, it also ends this install's `cap mcp serve` processes (the
-stateless MCP servers AI assistants keep alive), which would otherwise hold the
-FFmpeg DLLs open and fail the update. Other `cap-cli.exe` work, such as a
-detached recording, is never ended.
-
-### The native updater
-
-`src/updates.rs` checks the CrabNebula endpoint on the same cadence the
-Tauri app used, and `src/installer.rs` does the rest without Tauri:
-
-1. **Download** streams the artifact to
-   `<cache>/so.cap.desktop/updates/cap/<version>/` and verifies its minisign
-   signature *while* it downloads (`minisign_verify::StreamVerifier`), so a
-   200 MB update never sits in memory. A verified file is reused on the next
-   attempt instead of being fetched again; anything that fails verification is
-   deleted.
-2. **Install** checks the file's format, then: on macOS unpacks the
-   `.app.tar.gz` beside the running bundle and swaps it in with two renames
-   (asking for an administrator password only when the folder is not
-   writable); on Windows starts the NSIS installer with `/P /R /UPDATE` and
-   quits; on Linux installs the deb through `pkexec dpkg -i` or replaces the
-   AppImage in place.
-3. **Relaunch** waits for this process to exit and reopens the new build.
-
-Progress shows in the settings sidebar footer, and the update never installs
-while a recording, export, upload, import or transcription is running.
+This fork ships without the desktop updater. Existing Instant Mode preferences are opened in Studio. Older recordings with a saved local video can still open from the library.
 
 ### The Tauri app
 

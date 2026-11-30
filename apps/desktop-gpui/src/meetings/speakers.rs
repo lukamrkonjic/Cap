@@ -288,10 +288,12 @@ pub fn ensure_model(runtime: &tokio::runtime::Handle) -> bool {
     }
     let path = model_path();
     if model_installed(&path) {
-        ensure_nemotron(runtime);
+        if crate::ONLINE_SERVICES {
+            ensure_nemotron(runtime);
+        }
         return true;
     }
-    if cfg!(test) || DOWNLOADING.swap(true, Ordering::AcqRel) {
+    if !crate::ONLINE_SERVICES || cfg!(test) || DOWNLOADING.swap(true, Ordering::AcqRel) {
         return false;
     }
     runtime.spawn(async move {

@@ -1790,7 +1790,7 @@ impl GeneralSettings {
             update_channel: enum_at(general, "updateChannel"),
             update_download_policy: enum_at(general, "updateDownloadPolicy"),
             server_url: string_at(general, "serverUrl", DEFAULT_SERVER_URL),
-            enable_telemetry: bool_at(general, "enableTelemetry", true),
+            enable_telemetry: crate::ONLINE_SERVICES && bool_at(general, "enableTelemetry", true),
             editor_preview_quality: EditorPreviewQuality::from_general(general),
             editor_preview_speed: general
                 .get(EDITOR_PREVIEW_SPEED_KEY)
@@ -2121,6 +2121,12 @@ impl AuthSnapshot {
 /// `maybeProtectedHeaders` (`utils/web-api.ts:64-75`): `secret.api_key` wins
 /// over `secret.token`, and `plan.upgraded` is the Pro gate.
 pub fn auth_snapshot() -> AuthSnapshot {
+    if !crate::ONLINE_SERVICES {
+        return AuthSnapshot {
+            server_url: DEFAULT_SERVER_URL.into(),
+            ..Default::default()
+        };
+    }
     let store = cached_store(&tauri_store_path()).unwrap_or_default();
     let empty = Map::new();
     let auth = store

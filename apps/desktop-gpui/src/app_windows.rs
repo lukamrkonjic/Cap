@@ -1369,6 +1369,7 @@ pub(crate) fn refresh_settings(cx: &mut App) {
 /// through `cx.defer` from anything inside an entity update: opening a window
 /// paints it synchronously and would double-lease the caller.
 pub fn open_settings(page: Page, cx: &mut App) {
+    let page = page.local();
     #[cfg(target_os = "linux")]
     if defer_window_until_capture_safe(cx) {
         return;
@@ -1748,7 +1749,8 @@ pub fn open_mode_select(cx: &mut App) -> bool {
     let main = cx.global::<AppWindows>().main;
     let mode = main
         .update(cx, |view, _window, cx| view.effective_mode(cx))
-        .unwrap_or(Mode::Instant);
+        .map(Mode::local)
+        .unwrap_or(Mode::Studio);
 
     if let Some(handle) = cx.global::<AppWindows>().mode_select {
         // A live window is reused, re-reading the mode the way a re-shown

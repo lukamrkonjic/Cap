@@ -109,17 +109,12 @@ impl Page {
         Page::General,
         Page::Quality,
         Page::Shortcuts,
-        Page::Cli,
         Page::Recordings,
         Page::Screenshots,
         Page::Meetings,
         Page::Automations,
         Page::Transcription,
-        Page::Integrations,
-        Page::License,
         Page::Experimental,
-        Page::Feedback,
-        Page::Changelog,
     ];
 
     /// The `name` field. Note "Shortcuts" for the `hotkeys` route -- the label
@@ -183,6 +178,14 @@ impl Page {
             Self::License => "icons/gift.svg",
             Self::Feedback => "icons/message-square-plus.svg",
             Self::Changelog => "icons/bell.svg",
+        }
+    }
+
+    pub(crate) fn local(self) -> Self {
+        if Self::ALL.contains(&self) {
+            self
+        } else {
+            Self::General
         }
     }
 
@@ -497,7 +500,7 @@ enum RecordingsTab {
 }
 
 impl RecordingsTab {
-    const ALL: &'static [RecordingsTab] = &[Self::All, Self::Instant, Self::Studio];
+    const ALL: &'static [RecordingsTab] = &[Self::All, Self::Studio];
 
     /// The tab's `id`, which for the two mode tabs is the mode's own
     /// serialized name -- `emptyMessage()` interpolates it directly.
@@ -1110,6 +1113,7 @@ impl SettingsWindow {
     /// Re-target an already-open window, the way `showWindow({ Settings: {
     /// page } })` navigates a live one.
     pub fn set_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        let page = page.local();
         if self.page != page {
             self.page_scroll = ScrollHandle::new();
             self.instant_quality_anchor = ScrollAnchor::for_handle(self.page_scroll.clone());
@@ -2130,95 +2134,8 @@ impl SettingsWindow {
                         window.start_window_move();
                     }),
             )
-            .child(self.render_profile(cx))
             .child(self.render_nav(cx))
-            .child(self.render_account(cx))
-    }
-
-    fn render_profile(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme;
-        let signed_in = store::auth_snapshot().signed_in();
-        let avatar = match self.profile_image.clone() {
-            Some(image) if signed_in => {
-                use gpui::StyledImage as _;
-                img(image)
-                    .size(px(32.))
-                    .flex_shrink_0()
-                    .object_fit(gpui::ObjectFit::Cover)
-                    .rounded_full()
-                    .into_any_element()
-            }
-            _ => div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(32.))
-                .flex_shrink_0()
-                .rounded_full()
-                .bg(theme.settings_fill())
-                .child(
-                    svg()
-                        .path("icons/user-round.svg")
-                        .size(px(16.))
-                        .text_color(theme.settings_muted()),
-                )
-                .into_any_element(),
-        };
-
-        div()
-            .id("settings-profile")
-            .flex()
-            .flex_row()
-            .items_center()
-            // `.cap-settings-profile { gap: 8px; min-height: 44px; margin: 0
-            //  var(--macos-settings-sidebar-padding-x) 16px; padding: 6px 4px;
-            //  border-radius: 8px }`
-            .gap(px(8.))
-            .min_h(px(44.))
-            .mx(px(SIDEBAR_PADDING_X))
-            .mb(px(16.))
-            .px(px(4.))
-            .py(px(6.))
-            .rounded(px(8.))
-            .role(gpui::Role::Button)
-            .aria_label(account_name(signed_in, self.user_profile.as_ref()))
-            .cursor_pointer()
-            .hover(move |style| style.bg(theme.settings_hover()))
-            .active(move |style| style.bg(theme.settings_selection()))
-            .child(avatar)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_w_0()
-                    .justify_center()
-                    // `.cap-settings-profile-copy { gap: 2px }`
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(13.))
-                            .line_height(px(15.))
-                            .child(account_name(signed_in, self.user_profile.as_ref())),
-                    )
-                    .child(
-                        // `text-[11px] leading-[13px] text-gray-10`
-                        div()
-                            .truncate()
-                            .text_size(px(11.))
-                            .line_height(px(13.))
-                            .text_color(theme.settings_muted())
-                            .child(tr::settings::sidebar::account()),
-                    ),
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                if store::auth_snapshot().signed_in() {
-                    cx.open_url(&format!("{}/dashboard", crate::auth::server_url()));
-                } else {
-                    this.toggle_sign_in(window, cx);
-                }
-            }))
+            .child(self.render_version())
     }
 
     fn render_nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2285,124 +2202,14 @@ impl SettingsWindow {
             }))
     }
 
-    fn render_account(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme;
-        let (update_label, update_ready) = match crate::updates::status(cx) {
-            crate::updates::UpdateStatus::Idle | crate::updates::UpdateStatus::Available { .. } => {
-                (
-                    tr::settings::sidebar::check_for_updates().to_string(),
-                    false,
-                )
-            }
-            crate::updates::UpdateStatus::Checking => (
-                tr::settings::sidebar::checking_for_updates().to_string(),
-                false,
-            ),
-            crate::updates::UpdateStatus::Downloading {
-                version,
-                fraction: Some(fraction),
-            } => (
-                tr::settings::sidebar::downloading_progress(
-                    version,
-                    (fraction * 100.).round() as u32,
-                ),
-                false,
-            ),
-            crate::updates::UpdateStatus::Downloading { version, .. } => {
-                (tr::settings::sidebar::downloading(version), false)
-            }
-            crate::updates::UpdateStatus::Ready { version }
-            | crate::updates::UpdateStatus::Installed { version, .. } => {
-                (tr::settings::sidebar::restart_to_update(version), true)
-            }
-            crate::updates::UpdateStatus::Installing { version } => {
-                (tr::settings::sidebar::installing(version), false)
-            }
-        };
-
-        let update_links = div()
-            .flex()
-            .flex_col()
-            .items_start()
-            .gap(px(6.))
-            .mb(px(8.))
-            .text_size(px(12.))
-            .text_color(theme.settings_muted())
-            .child(
-                div()
-                    .id("settings-version")
-                    .px(px(4.))
-                    .py(px(2.))
-                    .rounded(px(4.))
-                    .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
-            )
-            .child(
-                div()
-                    .id("settings-previous-versions")
-                    .role(gpui::Role::Link)
-                    .aria_label(tr::settings::sidebar::previous_versions())
-                    .child(tr::settings::sidebar::previous_versions())
-                    .hover(|style| style.text_color(theme.settings_text()))
-                    .on_click(|_, _, cx| cx.open_url("https://cap.so/download/versions")),
-            )
-            .child(
-                div()
-                    .id("settings-check-updates")
-                    .role(gpui::Role::Button)
-                    .aria_label(update_label.clone())
-                    .max_w_full()
-                    .truncate()
-                    .cursor_pointer()
-                    .when(update_ready, |link| {
-                        link.text_color(rgb(Theme::SETTINGS_ACCENT))
-                    })
-                    .hover(|style| style.text_color(theme.settings_text()))
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        if update_ready {
-                            crate::updates::install_and_relaunch(cx);
-                        } else {
-                            crate::updates::check_manually(cx);
-                        }
-                    }))
-                    .child(update_label),
-            );
-
+    fn render_version(&self) -> impl IntoElement {
         div()
-            .flex()
-            .flex_col()
-            // `.cap-settings-account { padding: 8px var(--sidebar-padding-x)
-            //  var(--sidebar-padding-x); border-top: 1px solid
-            //  var(--macos-settings-border) }`
-            .pt(px(8.))
-            .px(px(SIDEBAR_PADDING_X))
-            .pb(px(SIDEBAR_PADDING_X))
             .border_t_1()
-            .border_color(theme.settings_border())
-            .child(update_links)
-            .child({
-                let signed_in = store::auth_snapshot().signed_in();
-                let (variant, label) = if SignIn::global(cx).read(cx).is_pending() {
-                    (
-                        ui::ButtonVariant::Gray,
-                        tr::settings::sidebar::cancel_sign_in(),
-                    )
-                } else if signed_in {
-                    (ui::ButtonVariant::Gray, tr::settings::sidebar::sign_out())
-                } else {
-                    (ui::ButtonVariant::Primary, tr::settings::sidebar::sign_in())
-                };
-                self.button(
-                    "settings-sign-in",
-                    (variant, None),
-                    label,
-                    false,
-                    cx,
-                    |this, window, cx| this.toggle_sign_in(window, cx),
-                )
-                .full_width()
-                .height(px(34.))
-                .exposed()
-            })
+            .border_color(self.theme.settings_border())
+            .p(px(SIDEBAR_PADDING_X))
+            .text_size(px(12.))
+            .text_color(self.theme.settings_muted())
+            .child(format!("Cap Local {}", crate::menus::app_version()))
     }
 
     fn toggle_sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3471,9 +3278,6 @@ impl SettingsWindow {
             self.render_storage(cx).into_any_element(),
             self.render_project_name(window, cx).into_any_element(),
             self.render_excluded_windows(cx).into_any_element(),
-            self.render_updates(cx).into_any_element(),
-            self.render_self_host(window, cx).into_any_element(),
-            self.render_privacy(cx).into_any_element(),
         ]);
         sections
     }
@@ -3658,41 +3462,7 @@ impl SettingsWindow {
     }
 
     fn render_recording_quality(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        vec![
-            self.render_studio_quality(cx).into_any_element(),
-            self.render_instant_quality(cx).into_any_element(),
-            self.section(
-                tr::settings::quality::sharing::title(),
-                None,
-                None,
-                vec![
-                    self.rows(vec![
-                        self.setting_row(
-                            tr::settings::quality::sharing::auto_open(),
-                            Some(tr::settings::quality::sharing::auto_open_description()),
-                            self.toggle(
-                                "auto-open-links",
-                                tr::settings::quality::sharing::auto_open(),
-                                !self.settings.disable_auto_open_links,
-                                cx,
-                                |this, cx| {
-                                    this.settings.disable_auto_open_links =
-                                        !this.settings.disable_auto_open_links;
-                                    this.write_bool(
-                                        "disableAutoOpenLinks",
-                                        this.settings.disable_auto_open_links,
-                                        cx,
-                                    );
-                                },
-                            )
-                            .into_any_element(),
-                        ),
-                    ])
-                    .into_any_element(),
-                ],
-            )
-            .into_any_element(),
-        ]
+        vec![self.render_studio_quality(cx).into_any_element()]
     }
 
     fn effective_instant_resolution(&self) -> u32 {
@@ -4292,23 +4062,6 @@ impl SettingsWindow {
                             settings.post_deletion_behaviour.label(),
                             MenuKind::PostDeletion,
                             cx,
-                        )
-                        .into_any_element(),
-                    ),
-                    self.setting_row(
-                        tr::settings::general::recording::delete_after_upload::label(),
-                        Some(tr::settings::general::recording::delete_after_upload::description()),
-                        self.toggle(
-                            "delete-after-upload",
-                            tr::settings::general::recording::delete_after_upload::label(),
-                            settings.delete_instant_recordings_after_upload,
-                            cx,
-                            |this, cx| {
-                                this.settings.delete_instant_recordings_after_upload =
-                                    !this.settings.delete_instant_recordings_after_upload;
-                                let value = this.settings.delete_instant_recordings_after_upload;
-                                this.write_bool("deleteInstantRecordingsAfterUpload", value, cx);
-                            },
                         )
                         .into_any_element(),
                     ),
@@ -4936,149 +4689,6 @@ impl SettingsWindow {
     }
 
     /// `UpdatesSection` -- `updateChannel`.
-    fn render_updates(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = self.theme;
-        let current = self.settings.update_channel;
-        let current_policy = self.settings.update_download_policy;
-        let description = UPDATE_CHANNEL_DESCRIPTIONS
-            .iter()
-            .find(|(channel, _)| *channel == current)
-            .map(|(_, description)| description())
-            .unwrap_or_default();
-
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(px(12.))
-            .px(px(16.))
-            .py(px(16.))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .justify_between()
-                    .items_start()
-                    .gap(px(16.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .child(tr::settings::general::updates::download_policy::label()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .line_height(px(16.))
-                                    .text_color(theme.settings_muted())
-                                    .child(
-                                        tr::settings::general::updates::download_policy::description(),
-                                    ),
-                            ),
-                    )
-                    .child(self.segmented_raw(
-                        "update-download-policy",
-                        vec![
-                            ui::SegmentOption::new(
-                                tr::settings::general::updates::download_policy::auto(),
-                                current_policy == UpdateDownloadPolicy::Auto,
-                            ),
-                            ui::SegmentOption::new(
-                                tr::settings::general::updates::download_policy::manual(),
-                                current_policy == UpdateDownloadPolicy::Manual,
-                            ),
-                            ui::SegmentOption::new(
-                                tr::settings::general::updates::download_policy::never(),
-                                current_policy == UpdateDownloadPolicy::Never,
-                            ),
-                        ],
-                        cx,
-                        |this, index, cx| {
-                            let value = match index {
-                                0 => UpdateDownloadPolicy::Auto,
-                                1 => UpdateDownloadPolicy::Manual,
-                                _ => UpdateDownloadPolicy::Never,
-                            };
-                            if this.settings.update_download_policy == value {
-                                return;
-                            }
-                            this.settings.update_download_policy = value;
-                            this.write_enum("updateDownloadPolicy", value, cx);
-                            crate::updates::update_download_policy_changed(value, cx);
-                        },
-                    )),
-            )
-            .child(div().h(px(1.)).bg(theme.settings_border()))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .justify_between()
-                    .items_start()
-                    .gap(px(16.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.))
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .child(tr::settings::general::updates::channel::label()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .line_height(px(16.))
-                                    .text_color(theme.settings_muted())
-                                    .child(tr::settings::general::updates::channel::description()),
-                            ),
-                    )
-                    .child(self.segmented::<UpdateChannel>(
-                        "update-channel",
-                        current,
-                        cx,
-                        |this, value, cx| {
-                            if this.settings.update_channel == value {
-                                return;
-                            }
-                            this.settings.update_channel = value;
-                            this.write_enum("updateChannel", value, cx);
-                            crate::updates::update_channel_changed(
-                                this.settings.update_channel,
-                                cx,
-                            );
-                        },
-                    )),
-            )
-            .child(
-                self.note_box()
-                    .child(div().text_size(px(12.)).child(description))
-                    .when(current == UpdateChannel::Nightly, |this| {
-                        this.child(
-                            div()
-                                .text_size(px(11.))
-                                .line_height(px(15.))
-                                .text_color(theme.settings_muted())
-                                .child(tr::settings::general::updates::nightly_switch_back()),
-                        )
-                    }),
-            );
-
-        self.section(
-            tr::settings::general::updates::title(),
-            Some(tr::settings::general::updates::description()),
-            None,
-            vec![self.card(false).child(body).into_any_element()],
-        )
-    }
-
-    /// `ServerURLSetting` -- `serverUrl`.
     fn render_self_host(&self, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let stored = self.settings.server_url.clone();
         let draft = self.server_url.clone();

@@ -361,14 +361,22 @@ fn recording_item(path: PathBuf, meta: RecordingMeta, sort_time_millis: f64) -> 
     let thumbnail = (!audio_only)
         .then_some(thumbnail)
         .filter(|thumbnail| thumbnail.is_file());
-    let upload = crate::upload::queue::status(&path, &meta);
+    let upload = if crate::ONLINE_SERVICES {
+        crate::upload::queue::status(&path, &meta)
+    } else {
+        None
+    };
     RecordingItem {
         upload,
         mode,
         status,
         clip_count,
         pretty_name: meta.pretty_name,
-        sharing: meta.sharing.map(|sharing| sharing.link),
+        sharing: if crate::ONLINE_SERVICES {
+            meta.sharing.map(|sharing| sharing.link)
+        } else {
+            None
+        },
         sort_time_millis,
         thumbnail_version: thumbnail.as_deref().and_then(source_mtime_nanos),
         thumbnail,
@@ -394,7 +402,18 @@ pub fn list_recordings_in(dirs: &[PathBuf]) -> Vec<RecordingItem> {
 }
 
 fn recording_items_in(dirs: &[PathBuf]) -> impl Iterator<Item = RecordingItem> {
-    scanned_recordings_in(dirs).map(ScannedRecording::into_item)
+    scanned_recordings_in(dirs)
+        .filter(|recording| {
+            crate::ONLINE_SERVICES
+                || recording_mode(&recording.meta) == RecordingMode::Studio
+                || local_legacy_video(&recording.path).is_some()
+        })
+        .map(ScannedRecording::into_item)
+}
+
+pub(crate) fn local_legacy_video(project: &Path) -> Option<PathBuf> {
+    let video = project.join("content/output.mp4");
+    video.is_file().then_some(video)
 }
 
 /// A recording directory after its metadata has been parsed, before the

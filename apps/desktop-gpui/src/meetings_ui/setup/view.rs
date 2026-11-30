@@ -666,12 +666,13 @@ impl SetupWindow {
                     .gap(px(16.))
                     .w_full()
                     .max_w(px(580.))
-                    .child(cloud)
+                    .when(crate::ONLINE_SERVICES, |row| row.child(cloud))
                     .child(local),
             )
-            .when(crate::meetings::device::slow(), |page| {
-                page.child(self.slow_device_note(cx))
-            })
+            .when(
+                crate::ONLINE_SERVICES && crate::meetings::device::slow(),
+                |page| page.child(self.slow_device_note(cx)),
+            )
             .into_any_element()
     }
 
@@ -1269,7 +1270,6 @@ impl SetupWindow {
 
     fn render_ready(&self, cx: &mut Context<Self>) -> AnyElement {
         let paper = self.paper();
-        let calendars = Meetings::global(cx).read(cx).calendar_sources().len();
         let audio_status: SharedString = match self.audio {
             Access::Granted | Access::NotNeeded => tr::meeting_setup::ready::allowed().into(),
             Access::Unsupported => tr::meeting_setup::ready::not_available().into(),
@@ -1318,20 +1318,7 @@ impl SetupWindow {
                 Some(Fix::Go(Step::Transcription)),
                 cx,
             ),
-            self.summary_row(
-                3,
-                tr::settings::meetings::calendars::title(),
-                if calendars == 0 {
-                    tr::meeting_setup::ready::no_calendar().into()
-                } else {
-                    tr::settings::meetings::overview::calendars(calendars).into()
-                },
-                calendars > 0,
-                Some(Fix::Go(Step::Calendar)),
-                cx,
-            ),
         ];
-        let items = items.into_iter().chain(self.cap_ai_row(4, cx));
         let still = self.still(cx);
         let left = div()
             .flex()

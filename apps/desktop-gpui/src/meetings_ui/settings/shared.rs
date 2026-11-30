@@ -341,9 +341,10 @@ pub fn notes_model(settings: &MeetingSettings) -> NotesModel {
     let models = available_caption_models();
     let model = models
         .iter()
+        .copied()
         .find(|m| m.name == name)
-        .or_else(|| (name == SLOW_NOTES_CAPTION_MODEL.name).then_some(&SLOW_NOTES_CAPTION_MODEL))
-        .unwrap_or(&models[0]);
+        .or_else(|| models.first().copied())
+        .unwrap_or(&SLOW_NOTES_CAPTION_MODEL);
     let why = if crate::meetings::device::slow() {
         NotesModelWhy::Slow
     } else if name == crate::meetings::NOTES_MODEL {

@@ -100,6 +100,9 @@ pub enum SignInWaitError {
 /// and the browser URL that leads back to either. Dropping the session tears
 /// both down.
 pub fn begin_sign_in() -> Result<SignInSession, String> {
+    if !crate::ONLINE_SERVICES {
+        return Err(crate::ONLINE_UNAVAILABLE.into());
+    }
     let server = server_url();
     let local_only = should_use_local_server_session(&server);
     let id = NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed);
@@ -352,6 +355,9 @@ fn api_client_builder() -> reqwest::ClientBuilder {
 /// so a later upload never starts on a pooled connection from an earlier
 /// network (#2522).
 pub fn api_client() -> Result<reqwest::Client, AuthApiError> {
+    if !crate::ONLINE_SERVICES {
+        return Err(AuthApiError::Other(crate::ONLINE_UNAVAILABLE.into()));
+    }
     api_client_builder()
         .build()
         .map_err(|error| AuthApiError::Other(error.to_string()))
@@ -409,6 +415,9 @@ pub async fn authed_request_with(
     path: &str,
     body: Option<Value>,
 ) -> Result<reqwest::Response, AuthApiError> {
+    if !crate::ONLINE_SERVICES {
+        return Err(AuthApiError::Other(crate::ONLINE_UNAVAILABLE.into()));
+    }
     let (server, token) = if let Ok(context) = UPLOAD_REQUEST.try_with(Clone::clone) {
         let token = context.credentials()?;
         (context.server_url, token)
@@ -441,6 +450,9 @@ pub async fn authed_request_with(
 }
 
 pub fn process_auth_data(params: AuthParams) -> Result<(), String> {
+    if !crate::ONLINE_SERVICES {
+        return Err(crate::ONLINE_UNAVAILABLE.into());
+    }
     let (secret, user_id) = match params {
         AuthParams::ApiKey { api_key, user_id } => (json!({ "api_key": api_key }), user_id),
         AuthParams::Session {
@@ -843,6 +855,9 @@ const SIGN_IN_STATE_SERVERS: &str = "signInStateServers";
 /// 400 and accepts a well-formed one. Sent by the app before the browser
 /// opens.
 pub async fn probe_sign_in_state(server: &str) -> SignInStateSupport {
+    if !crate::ONLINE_SERVICES {
+        return SignInStateSupport::Unknown;
+    }
     let Ok(client) = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(5))

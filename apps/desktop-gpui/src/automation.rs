@@ -261,9 +261,31 @@ fn spawn_run(
     }))
 }
 
+pub(crate) fn local_rule(rule: &cap_automation::AutomationRule) -> bool {
+    use cap_automation::{AutomationRecordingMode, Condition};
+
+    !matches!(
+        rule.trigger,
+        Trigger::InstantRecordingFinished | Trigger::UploadCompleted
+    ) && !rule.conditions.iter().any(|condition| {
+        matches!(
+            condition,
+            Condition::OrganizationIs { .. }
+                | Condition::RecordingModeIs {
+                    mode: AutomationRecordingMode::Instant
+                }
+        )
+    }) && !rule
+        .actions
+        .iter()
+        .any(|action| matches!(action, Action::Upload { .. } | Action::Webhook { .. }))
+}
+
 async fn run_trigger(store: &AutomationsStore, trigger: Trigger, ctx: TriggerContext) {
     let host = GpuiAutomationHost::for_trigger(trigger);
-    let results = cap_automation::run(&host, store, &trigger, &ctx).await;
+    let mut local = store.clone();
+    local.rules.retain(local_rule);
+    let results = cap_automation::run(&host, &local, &trigger, &ctx).await;
     for result in &results {
         for action in &result.action_results {
             match &action.error {

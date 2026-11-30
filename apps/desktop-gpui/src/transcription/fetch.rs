@@ -73,6 +73,9 @@ pub async fn part(
     patience: Patience,
     progress: &mut (dyn FnMut(Progress<'_>) + Send),
 ) -> Result<u64, String> {
+    if !crate::ONLINE_SERVICES {
+        return Err(crate::ONLINE_UNAVAILABLE.into());
+    }
     let mut attempt = 0;
     loop {
         attempt += 1;

@@ -37,8 +37,6 @@ impl SettingsWindow {
             self.meetings_automation(cx),
             self.meetings_recording(cx),
             self.meetings_transcription(cx),
-            self.meetings_notes(cx),
-            self.meetings_calendars(cx),
         ]
     }
 
@@ -216,12 +214,6 @@ impl SettingsWindow {
                     false,
                 ),
             };
-        let count = Meetings::try_global(cx).map_or(0, |m| m.read(cx).calendar_sources().len());
-        let calendars: SharedString = if count == 0 {
-            tr::settings::meetings::overview::no_calendars().into()
-        } else {
-            tr::settings::meetings::overview::calendars(count).into()
-        };
         rows.push(self.setting_row(
             tr::meeting_setup::permissions::mic(),
             None,
@@ -252,17 +244,6 @@ impl SettingsWindow {
                 engine_status,
                 engine_ok,
                 Some(Step::Transcription),
-                cx,
-            ),
-        ));
-        rows.push(self.setting_row(
-            tr::settings::meetings::calendars::title(),
-            None,
-            self.meetings_status(
-                "meetings-fix-calendars",
-                calendars,
-                count > 0,
-                Some(Step::Calendar),
                 cx,
             ),
         ));
@@ -1112,7 +1093,10 @@ impl SettingsWindow {
             }))
             .into_any_element(),
         );
-        let mut engine_rows = vec![engine_row];
+        let mut engine_rows = Vec::new();
+        if crate::ONLINE_SERVICES {
+            engine_rows.push(engine_row);
+        }
         if !local && crate::meetings::device::slow() {
             engine_rows.push(
                 div()
@@ -1329,7 +1313,7 @@ impl SettingsWindow {
                 .w(px(120.))
                 .child(div().text_size(px(11.)).text_color(palette.muted).child(
                     tr::settings::meetings::transcription::downloading(
-                        (share * 100.).round() as u32,
+                        (share * 100.).round() as u32
                     ),
                 ))
                 .child(shared::progress_bar(palette, share as f32))
