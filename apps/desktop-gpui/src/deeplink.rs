@@ -667,6 +667,7 @@ fn start_confirmed_link_recording(
                         camera,
                         camera_picture: None,
                         system_audio: capture_system_audio,
+                        recording_preset: None,
                         excluded_windows: Vec::new(),
                         camera_feed,
                         mic_feed,

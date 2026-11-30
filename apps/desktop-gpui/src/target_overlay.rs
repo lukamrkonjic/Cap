@@ -1898,7 +1898,9 @@ impl OverlayWindow {
     /// whatever the pill says.
     fn recording_mode(&self, cx: &App) -> Mode {
         let select = self.select.read(cx);
-        if select.mode == Some(TargetType::AudioOnly) {
+        if select.mode == Some(TargetType::AudioOnly)
+            || app_windows::armed_recording_preset(cx).is_some()
+        {
             Mode::Studio
         } else {
             select.recording_mode
@@ -4849,6 +4851,20 @@ impl OverlayWindow {
     ) -> impl IntoElement {
         let theme = self.theme;
         let mode = self.recording_mode(cx);
+        let preset_inputs = app_windows::armed_recording_preset(cx).map(|preset| {
+            let audio = match (preset.system_audio, preset.microphone) {
+                (true, true) => "System audio · Microphone",
+                (true, false) => "System audio",
+                (false, true) => "Microphone",
+                (false, false) => "Audio off",
+            };
+            if preset.camera {
+                format!("{audio} · Camera")
+            } else {
+                audio.to_string()
+            }
+        });
+        let uses_preset = preset_inputs.is_some();
         let audio_only = target
             .as_ref()
             .is_some_and(ScreenCaptureTarget::is_audio_only);
@@ -4916,7 +4932,16 @@ impl OverlayWindow {
                         ),
                 ),
             )
-            .when(mode != Mode::Screenshot, |cluster| {
+            .when_some(preset_inputs, |cluster, inputs| {
+                cluster.child(
+                    self.glass_surface()
+                        .px(px(12.))
+                        .py(px(8.))
+                        .text_size(px(12.))
+                        .child(inputs),
+                )
+            })
+            .when(mode != Mode::Screenshot && !uses_preset, |cluster| {
                 cluster.child(self.glass_surface().p(px(12.)).child(
                     div().flex().gap(px(8.)).w_full().map(|row| {
                         if audio_only {
@@ -4995,9 +5020,11 @@ impl OverlayWindow {
             (theme.blue_10, theme.blue_11)
         };
         let needs_sign_in = self.needs_sign_in(mode, cx);
-        let fixed_mode = target
-            .as_ref()
-            .is_some_and(ScreenCaptureTarget::is_audio_only);
+        let preset = app_windows::armed_recording_preset(cx);
+        let fixed_mode = preset.is_some()
+            || target
+                .as_ref()
+                .is_some_and(ScreenCaptureTarget::is_audio_only);
         let label = match mode {
             Mode::Screenshot => tr::overlay::start::take_screenshot(),
             _ if needs_sign_in => tr::overlay::start::sign_in(),
@@ -5009,12 +5036,17 @@ impl OverlayWindow {
             Mode::Studio => "icons/film-cut.svg",
             Mode::Screenshot => "icons/camera.svg",
         };
-        let mode_label = match mode {
-            Mode::Instant if needs_sign_in => tr::overlay::start::instant_sign_in(),
-            Mode::Instant => tr::overlay::start::instant(),
-            Mode::Studio => tr::overlay::start::studio(),
-            Mode::Screenshot => tr::main::mode::header::screenshot(),
-        };
+        let mode_label = preset.map_or_else(
+            || {
+                SharedString::from(match mode {
+                    Mode::Instant if needs_sign_in => tr::overlay::start::instant_sign_in(),
+                    Mode::Instant => tr::overlay::start::instant(),
+                    Mode::Studio => tr::overlay::start::studio(),
+                    Mode::Screenshot => tr::main::mode::header::screenshot(),
+                })
+            },
+            |preset| SharedString::from(preset.name.clone()),
+        );
         div()
             .id("overlay-start")
             .relative()

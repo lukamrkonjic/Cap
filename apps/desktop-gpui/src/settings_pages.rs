@@ -1428,6 +1428,23 @@ fn hotkey_code_for_key(key: &str) -> Option<String> {
     Some(code.to_string())
 }
 
+pub(crate) fn hotkey_for_keystroke(
+    keystroke: &gpui::Keystroke,
+    shift_held: bool,
+) -> Option<Hotkey> {
+    let modifiers = keystroke.modifiers;
+    let (key, shift) = unfold_shifted_symbol(&keystroke.key, modifiers.shift, shift_held);
+    let code = hotkey_code_for_key(key)
+        .filter(|code| global_hotkey::hotkey::Code::from_str(code).is_ok())?;
+    Some(Hotkey {
+        code,
+        meta: modifiers.platform,
+        ctrl: modifiers.control,
+        alt: modifiers.alt,
+        shift,
+    })
+}
+
 fn is_function_key(code: &str) -> bool {
     code.strip_prefix('F')
         .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
@@ -1435,7 +1452,7 @@ fn is_function_key(code: &str) -> bool {
 
 /// Bare letters, digits and Shift-only combos would fire while typing in any
 /// app, so a shortcut needs ⌘, ⌃ or ⌥ unless it is a function key.
-fn shortcut_needs_modifier(hotkey: &Hotkey) -> bool {
+pub(crate) fn shortcut_needs_modifier(hotkey: &Hotkey) -> bool {
     !(hotkey.meta || hotkey.ctrl || hotkey.alt) && !is_function_key(&hotkey.code)
 }
 
@@ -1484,7 +1501,7 @@ fn held_modifier_keys(modifiers: gpui::Modifiers) -> Vec<String> {
     keys
 }
 
-fn hotkey_inline_text(hotkey: &Hotkey) -> String {
+pub(crate) fn hotkey_inline_text(hotkey: &Hotkey) -> String {
     let separator = if cfg!(target_os = "macos") { "" } else { "+" };
     hotkey_display_keys(hotkey)
         .iter()
@@ -1573,14 +1590,16 @@ impl SettingsWindow {
     }
 
     pub(crate) fn shortcut_listening(&self) -> bool {
-        self.pages.listening.is_some()
+        self.pages.listening.is_some() || self.recording_presets.listening.is_some()
     }
 
     /// Leave recording mode without touching the binding. Safe to call when
     /// nothing is recording; every exit path (Escape, a click elsewhere,
     /// another page, the window losing focus or closing) lands here.
     pub(crate) fn shortcuts_cancel(&mut self, cx: &mut Context<Self>) {
-        if self.pages.listening.take().is_none() {
+        let standard = self.pages.listening.take().is_some();
+        let preset = self.recording_presets.listening.take().is_some();
+        if !standard && !preset {
             return;
         }
         crate::hotkeys::resume(cx);
@@ -1595,6 +1614,9 @@ impl SettingsWindow {
         if let Some(listening) = self.pages.listening.as_mut() {
             listening.modifiers = modifiers;
             cx.notify();
+        }
+        if let Some(previous) = self.recording_presets.listening.as_mut() {
+            *previous = modifiers;
         }
     }
 
@@ -1637,25 +1659,21 @@ impl SettingsWindow {
         // `HotkeysStore` deserializes the whole `hotkeys` map strictly
         // (`serde_json::from_value` in `HotkeysStore::get`), so one bad entry
         // would silently drop every binding over there.
-        let (key, shift) =
-            unfold_shifted_symbol(&keystroke.key, modifiers.shift, listening.modifiers.shift);
-        let Some(code) = hotkey_code_for_key(key)
-            .filter(|code| global_hotkey::hotkey::Code::from_str(code).is_ok())
-        else {
+        let Some(hotkey) = hotkey_for_keystroke(keystroke, listening.modifiers.shift) else {
             listening.error = Some(UNSUPPORTED_KEY);
             listening.conflict = None;
             cx.notify();
             return true;
         };
-        let hotkey = Hotkey {
-            code,
-            meta: modifiers.platform,
-            ctrl: modifiers.control,
-            alt: modifiers.alt,
-            shift,
-        };
         if shortcut_needs_modifier(&hotkey) {
             listening.error = Some(NEEDS_MODIFIER);
+            listening.conflict = None;
+            cx.notify();
+            return true;
+        }
+
+        if crate::hotkeys::preset_binding_in_use(&hotkey) {
+            listening.error = Some(|| "This shortcut is assigned to a recording preset.");
             listening.conflict = None;
             cx.notify();
             return true;

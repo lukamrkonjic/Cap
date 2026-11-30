@@ -56,6 +56,7 @@ pub enum HotkeyAction {
     ToggleMeetingNotes,
     OpenMeetingNotes,
     NewNote,
+    RecordingPreset(u32),
 }
 
 pub const MEETING_TOGGLE_HOTKEY: &str = "toggleMeetingNotes";
@@ -137,6 +138,7 @@ pub(crate) enum ModePlan {
 
 pub(crate) fn mode_plan(action: HotkeyAction, selected: Mode) -> ModePlan {
     match action {
+        HotkeyAction::RecordingPreset(_) => ModePlan::Unrelated,
         HotkeyAction::StartRecording => ModePlan::Start(selected),
         HotkeyAction::StartStudioRecording => ModePlan::Start(Mode::Studio),
         HotkeyAction::StartInstantRecording => ModePlan::Start(Mode::Studio),
@@ -365,7 +367,10 @@ pub fn unavailable_actions(cx: &App) -> Vec<&'static str> {
             hotkeys
                 .unavailable
                 .iter()
-                .map(|action| action.store_key())
+                .filter_map(|action| {
+                    let key = action.store_key();
+                    (!key.is_empty()).then_some(key)
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -869,10 +874,15 @@ fn stored_binding(key: &str, value: &serde_json::Value) -> Option<(HotkeyAction,
         tracing::warn!(key, "unparseable hotkey binding in the store");
         return None;
     };
-    let Ok(code) = Code::from_str(&binding.code) else {
+    let Some(hotkey) = binding_hotkey(&binding) else {
         tracing::warn!(key, code = %binding.code, "unknown hotkey code");
         return None;
     };
+    Some((action, hotkey))
+}
+
+pub(crate) fn binding_hotkey(binding: &store::Hotkey) -> Option<HotKey> {
+    let code = Code::from_str(&binding.code).ok()?;
     let mut mods = Modifiers::empty();
     if binding.meta {
         mods |= Modifiers::META;
@@ -886,7 +896,25 @@ fn stored_binding(key: &str, value: &serde_json::Value) -> Option<(HotkeyAction,
     if binding.shift {
         mods |= Modifiers::SHIFT;
     }
-    Some((action, HotKey::new(Some(mods), code)))
+    Some(HotKey::new(Some(mods), code))
+}
+
+pub(crate) fn preset_binding_in_use(binding: &store::Hotkey) -> bool {
+    let Some(hotkey) = binding_hotkey(binding) else {
+        return false;
+    };
+    crate::recording_presets::load()
+        .iter()
+        .any(|preset| preset.hotkey.as_ref().and_then(binding_hotkey) == Some(hotkey))
+}
+
+pub(crate) fn binding_used_by_regular_shortcut(binding: &store::Hotkey) -> bool {
+    let Some(hotkey) = binding_hotkey(binding) else {
+        return false;
+    };
+    store::hotkeys_raw().iter().any(|(key, value)| {
+        stored_binding(key, value).is_some_and(|(_, existing)| existing == hotkey)
+    })
 }
 
 fn register_binding(hotkeys: &mut Hotkeys, action: HotkeyAction, hotkey: HotKey) {
@@ -955,14 +983,23 @@ fn register_from_store(cx: &mut App) {
     let stored = store::hotkeys_raw();
     let hotkeys = cx.global_mut::<Hotkeys>();
     let scope = hotkeys.recording_scopes;
+    let mut taken = std::collections::HashSet::new();
     for (key, value) in &stored {
         let Some((action, hotkey)) = stored_binding(key, value) else {
             continue;
         };
+        taken.insert(hotkey.id());
         if !registers_now(action, scope) {
             continue;
         }
         register_binding(hotkeys, action, hotkey);
+    }
+    for preset in crate::recording_presets::load() {
+        if let Some(hotkey) = preset.hotkey.as_ref().and_then(binding_hotkey)
+            && taken.insert(hotkey.id())
+        {
+            register_binding(hotkeys, HotkeyAction::RecordingPreset(hotkey.id()), hotkey);
+        }
     }
     hotkeys.release_idle_manager();
     tracing::info!(count = hotkeys.bindings.len(), "global hotkeys registered");
@@ -1093,6 +1130,17 @@ fn selected_mode(action: HotkeyAction, cx: &mut App) -> Mode {
 
 fn dispatch_without_mode(action: HotkeyAction, pressed_at: std::time::Instant, cx: &mut App) {
     match action {
+        HotkeyAction::RecordingPreset(id) => {
+            if let Some(preset) = crate::recording_presets::load().into_iter().find(|preset| {
+                preset
+                    .hotkey
+                    .as_ref()
+                    .and_then(binding_hotkey)
+                    .is_some_and(|hotkey| hotkey.id() == id)
+            }) {
+                app_windows::arm_recording_preset(preset, cx);
+            }
+        }
         HotkeyAction::AddRecordingMarker => {
             RecordingSession::global(cx)
                 .update(cx, |session, cx| session.add_marker(pressed_at, cx));
@@ -1528,6 +1576,7 @@ mod tests {
             };
             for (key, action) in ACTION_KEYS {
                 let expected = match action {
+                    HotkeyAction::RecordingPreset(_) => ModePlan::Unrelated,
                     HotkeyAction::StartRecording => ModePlan::Start(selected),
                     HotkeyAction::StartStudioRecording => ModePlan::Start(Mode::Studio),
                     HotkeyAction::StartInstantRecording => ModePlan::Start(Mode::Instant),

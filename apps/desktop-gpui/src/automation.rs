@@ -330,12 +330,65 @@ pub fn recording_started(project_dir: &Path) {
     });
 }
 
-pub fn studio_recording_finished(project_dir: PathBuf) {
+#[derive(Clone)]
+pub enum StudioCompletion {
+    Standard,
+    Preset(Arc<crate::recording_presets::RecordingPreset>),
+}
+
+pub fn studio_recording_finished(project_dir: PathBuf, completion: StudioCompletion) {
+    if let StudioCompletion::Preset(preset) = completion {
+        start_recording_preset_export(project_dir, preset);
+        return;
+    }
     spawn_run(
         Trigger::StudioRecordingFinished,
         event_key(&project_dir),
         move |store| studio_context(project_dir, store),
     );
+}
+
+fn start_recording_preset_export(
+    project_dir: PathBuf,
+    preset: Arc<crate::recording_presets::RecordingPreset>,
+) {
+    let Some(runtime) = RUNTIME.get() else {
+        tracing::error!("Cap is not ready to export a recording preset");
+        return;
+    };
+    let Some(running) =
+        running_events().claim(Trigger::StudioRecordingFinished, event_key(&project_dir))
+    else {
+        return;
+    };
+    drop(runtime.handle.spawn(async move {
+        let outcome = export_recording_preset(&project_dir, preset.clone()).await;
+        drop(running);
+        let (title, body) = match outcome {
+            Ok(output) => ("Recording preset exported", format!("{} saved to {}", preset.name, output.display())),
+            Err(error) => {
+                tracing::error!(%error, preset = %preset.name, project = %project_dir.display(), "recording preset export failed");
+                ("Recording preset export failed", format!("{}. The original recording is in your library.", error.trim_end_matches('.')))
+            }
+        };
+        if crate::notifications::enabled()
+            && let Ok(Err(error)) = tokio::task::spawn_blocking(move || crate::notifications::show(title, &body)).await
+        {
+            tracing::warn!(%error, "could not show the recording preset result");
+        }
+    }));
+}
+
+async fn export_recording_preset(
+    project_dir: &Path,
+    preset: Arc<crate::recording_presets::RecordingPreset>,
+) -> Result<PathBuf, String> {
+    let destination = preset.destination()?;
+    let path = project_dir.to_path_buf();
+    let (config, profile) = tokio::task::spawn_blocking(move || preset.prepare_export(&path))
+        .await
+        .map_err(|error| format!("Could not prepare the recording preset: {error}"))??;
+    render(project_dir, &profile, &destination, Some(config)).await
 }
 
 /// Returns once the rules a finished Studio recording started are done. They
@@ -898,7 +951,7 @@ impl AutomationHost for GpuiAutomationHost {
     ) -> Result<(), String> {
         self.set_last_output(None);
         let project_path = existing_project(ctx, "No project path available for export")?;
-        let output = render(project_path, profile, destination).await?;
+        let output = render(project_path, profile, destination, None).await?;
         self.remember_output(output);
         Ok(())
     }
@@ -930,6 +983,7 @@ impl AutomationHost for GpuiAutomationHost {
                     project_path,
                     &upload_render_profile(),
                     &ExportDestination::ProjectFolder,
+                    None,
                 )
                 .await?;
             }
@@ -1205,6 +1259,7 @@ async fn render(
     project_path: &Path,
     profile: &ExportProfile,
     destination: &ExportDestination,
+    config: Option<cap_project::ProjectConfiguration>,
 ) -> Result<PathBuf, String> {
     tracing::info!(project = %project_path.display(), format = ?profile.format, "automation: exporting");
     let mut builder = cap_export::ExporterBase::builder(project_path.to_path_buf());
@@ -1214,7 +1269,17 @@ async fn render(
             .await
             .map_err(|error| format!("Failed to create directory: {error}"))?;
     }
-    let reserved = match export_output_path(project_path, profile.format, destination) {
+    let wanted = export_output_path(project_path, profile.format, destination).or_else(|| {
+        config.as_ref().map(|_| {
+            project_path
+                .join("output")
+                .with_extension(export_extension(profile.format))
+        })
+    });
+    if let Some(config) = config {
+        builder = builder.with_config(config);
+    }
+    let reserved = match wanted {
         Some(wanted) => Some(reserve_unused_path(&wanted).await?),
         None => None,
     };
@@ -1654,6 +1719,14 @@ fn is_same_file(source: &Path, destination: &Path) -> std::io::Result<bool> {
     }
 }
 
+fn export_extension(format: ExportFormat) -> &'static str {
+    match format {
+        ExportFormat::Mp4 => "mp4",
+        ExportFormat::Gif => "gif",
+        ExportFormat::Mov => "mov",
+    }
+}
+
 fn export_output_path(
     project_path: &Path,
     format: ExportFormat,
@@ -1662,11 +1735,7 @@ fn export_output_path(
     match destination {
         ExportDestination::ProjectFolder => None,
         ExportDestination::CustomPath { dir } => {
-            let extension = match format {
-                ExportFormat::Mp4 => "mp4",
-                ExportFormat::Gif => "gif",
-                ExportFormat::Mov => "mov",
-            };
+            let extension = export_extension(format);
             let name = project_path
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().to_string())

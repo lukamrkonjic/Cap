@@ -1106,7 +1106,13 @@ impl RecordingSession {
         self.active = Some(active);
         self.input_switch = input_switch::InputSwitchState::default();
         self.phase = Phase::Recording { paused: false };
-        crate::automation::recording_started(&project_dir);
+        if self
+            .last_config
+            .as_ref()
+            .is_none_or(|config| config.recording_preset.is_none())
+        {
+            crate::automation::recording_started(&project_dir);
+        }
         // A fresh mic lock always starts unmuted.
         self.mic_muted = false;
         self.started_at = Some(Instant::now());
@@ -1478,7 +1484,14 @@ impl RecordingSession {
         let instant_rules_hold = instant_share_url
             .as_ref()
             .and_then(|_| crate::automation::hold_instant_rules(&active.project_dir));
+        let recording_preset = self
+            .last_config
+            .as_ref()
+            .and_then(|config| config.recording_preset.clone());
         let studio_behaviour = (self.mode() == Some(recording::RecordingMode::Studio)).then(|| {
+            if recording_preset.is_some() {
+                return crate::store::PostStudioBehaviour::DoNothing;
+            }
             crate::automation::studio_editor_behaviour(
                 &active.project_dir,
                 self.elapsed(),
@@ -1506,6 +1519,13 @@ impl RecordingSession {
         let phase_before_stop = self.phase;
         let low_storage = self.stopped_for_low_storage;
         let recording_failed = self.pipeline_failed;
+        let studio_completion = (studio_behaviour.is_some() && !low_storage && !recording_failed)
+            .then(|| {
+                recording_preset.map_or(
+                    crate::automation::StudioCompletion::Standard,
+                    crate::automation::StudioCompletion::Preset,
+                )
+            });
         #[cfg(any(target_os = "macos", windows))]
         let original_failure = recording_failed.then(|| self.error.clone()).flatten();
         #[cfg(target_os = "linux")]
@@ -1552,7 +1572,13 @@ impl RecordingSession {
         #[cfg(windows)]
         let retained_stop = recording_failed
             .then(|| active.failed_stop_handle())
-            .or_else(|| active.clean_studio_stop_handle(studio_progress, camera_snapshot));
+            .or_else(|| {
+                active.clean_studio_stop_handle(
+                    studio_progress,
+                    camera_snapshot,
+                    studio_completion.clone(),
+                )
+            });
         #[cfg(target_os = "macos")]
         let retained_stop = recording_failed
             .then(|| active.failed_stop_handle())
@@ -1693,9 +1719,9 @@ impl RecordingSession {
                         if low_storage {
                             this.storage_notice = Some(tr::dialog::storage::stopped_saved().into());
                         }
-                        if this.mode() == Some(crate::recording::RecordingMode::Studio) && !low_storage {
+                        if let Some(completion) = studio_completion {
                             this.finished_studio = Some(project_dir.clone());
-                            crate::automation::studio_recording_finished(project_dir);
+                            crate::automation::studio_recording_finished(project_dir, completion);
                         } else if let Some(link) = instant_share_url {
                             if defer_share_until_success
                                 && !low_storage

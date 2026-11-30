@@ -91,6 +91,7 @@ pub enum Page {
     General,
     Quality,
     Shortcuts,
+    RecordingPresets,
     Cli,
     Recordings,
     Screenshots,
@@ -109,6 +110,7 @@ impl Page {
         Page::General,
         Page::Quality,
         Page::Shortcuts,
+        Page::RecordingPresets,
         Page::Recordings,
         Page::Screenshots,
         Page::Meetings,
@@ -124,6 +126,7 @@ impl Page {
             Self::General => tr::settings::nav::general(),
             Self::Quality => tr::settings::nav::quality(),
             Self::Shortcuts => tr::settings::nav::shortcuts(),
+            Self::RecordingPresets => "Recording presets",
             Self::Cli => tr::settings::nav::cli(),
             Self::Recordings => tr::settings::nav::recordings(),
             Self::Screenshots => tr::settings::nav::screenshots(),
@@ -144,6 +147,7 @@ impl Page {
             Self::General => "general",
             Self::Quality => "quality",
             Self::Shortcuts => "hotkeys",
+            Self::RecordingPresets => "recording-presets",
             Self::Cli => "cli",
             Self::Recordings => "recordings",
             Self::Screenshots => "screenshots",
@@ -167,6 +171,7 @@ impl Page {
             Self::General => "icons/settings.svg",
             Self::Experimental => "icons/settings-2.svg",
             Self::Shortcuts => "icons/hotkeys.svg",
+            Self::RecordingPresets => "icons/film.svg",
             Self::Cli => "icons/terminal.svg",
             Self::Quality => "icons/gauge.svg",
             Self::Recordings => "icons/square-play.svg",
@@ -898,6 +903,7 @@ pub struct SettingsWindow {
     /// Everything the pages in `settings_pages.rs` own -- their fetch state,
     /// drafts and text-input entities.
     pub(crate) pages: crate::settings_pages::PagesState,
+    pub(crate) recording_presets: crate::recording_presets_ui::PresetPage,
     /// Drafts for the two text fields. Both are Save/Update-committed in the
     /// shipping page too, so the store only sees them on the button.
     project_name: String,
@@ -1042,6 +1048,7 @@ impl SettingsWindow {
             theme,
             page,
             pages,
+            recording_presets: crate::recording_presets_ui::PresetPage::new(),
             project_name: settings
                 .default_project_name_template
                 .clone()
@@ -1992,6 +1999,10 @@ impl Render for SettingsWindow {
                 }
                 // The Shortcuts page's listen mode eats every key while it
                 // is armed (hotkeys.tsx's window keydown listener).
+                if this.capture_recording_preset_key(keystroke, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if this.shortcuts_capture_key(keystroke, cx) {
                     return;
                 }
@@ -2410,6 +2421,7 @@ impl SettingsWindow {
                         Page::Screenshots => self.render_screenshots(cx),
                         Page::Meetings => self.render_meetings(window, cx),
                         Page::Shortcuts => self.render_shortcuts(cx),
+                        Page::RecordingPresets => self.render_recording_presets(cx),
                         Page::Cli => self.render_cli(cx),
                         Page::Automations => self.render_automations(cx),
                         Page::Transcription => self.render_transcription(cx),

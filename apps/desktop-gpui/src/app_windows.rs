@@ -270,6 +270,7 @@ pub struct AppWindows {
     /// One target-select overlay per display, keyed by display so a mode
     /// switch can keep the ones it still wants.
     pub overlays: Vec<(DisplayId, WindowHandle<OverlayWindow>)>,
+    picker_preset: Option<Arc<crate::recording_presets::RecordingPreset>>,
     /// One editor per `.cap` path, reused on re-open -- the gpui spelling of
     /// `EditorWindowIds { ids: Arc<Mutex<Vec<(PathBuf, u32)>>> }`
     /// (`windows.rs:3656-3659`). The Tauri app keys its label off an
@@ -577,6 +578,7 @@ pub fn init(main: WindowHandle<MainWindow>, session: Entity<RecordingSession>, c
         mode_select: None,
         teleprompter: None,
         overlays: Vec::new(),
+        picker_preset: None,
         editors: Vec::new(),
         deleting_editors: HashSet::new(),
         preparing_cleanup: crate::editor_preparing::PreparingCleanupRegistry::default(),
@@ -2094,6 +2096,7 @@ fn teleprompter_window_number(cx: &mut App) -> Option<isize> {
 #[derive(Clone)]
 pub struct OverlayRequest {
     pub mode: TargetType,
+    pub preset: Option<Arc<crate::recording_presets::RecordingPreset>>,
     pub recording_mode: Mode,
     /// Restrict the overlays to one display. The Tauri command takes the same
     /// two narrowing inputs (`focused_target`, `specific_display_id`): a
@@ -2249,9 +2252,18 @@ fn open_overlays_core(request: OverlayRequest, cx: &mut App) -> bool {
     }
 
     let select = TargetSelect::global(cx);
-    if reopens_overlays(select.read(cx).mode, request.mode, request.recording_mode) {
+    let current_preset = cx
+        .global::<AppWindows>()
+        .picker_preset
+        .as_ref()
+        .map(|preset| preset.id.as_str());
+    let next_preset = request.preset.as_ref().map(|preset| preset.id.as_str());
+    if current_preset != next_preset
+        || reopens_overlays(select.read(cx).mode, request.mode, request.recording_mode)
+    {
         close_overlay_windows(cx);
     }
+    cx.global_mut::<AppWindows>().picker_preset = request.preset;
 
     let display = request
         .display
@@ -2473,6 +2485,7 @@ pub fn close_target_overlays(cx: &mut App) {
 }
 
 fn disarm_target_selection(cx: &mut App) {
+    cx.global_mut::<AppWindows>().picker_preset = None;
     let select = TargetSelect::global(cx);
     select.update(cx, |select, cx| {
         let recording_mode = select.recording_mode;
@@ -2765,6 +2778,7 @@ fn start_recording_from_overlay_now(target: ScreenCaptureTarget, cx: &mut App) {
     {
         return;
     }
+    let preset = cx.global_mut::<AppWindows>().picker_preset.take();
     // Collected before the windows go away: the capture starts a beat after
     // this, and an overlay that has not finished closing must not end up in
     // the recording.
@@ -2800,7 +2814,7 @@ fn start_recording_from_overlay_now(target: ScreenCaptureTarget, cx: &mut App) {
 
     let preparing = main
         .update(cx, |view, window, cx| {
-            view.start_recording_with_target(target, excluded, window, cx);
+            view.start_recording_with_target(target, excluded, preset, window, cx);
             view.is_preparing_recording()
         })
         .unwrap_or(false);
@@ -3261,6 +3275,7 @@ fn own_windows(cx: &mut App) -> Vec<OwnWindowHandle> {
         mode_select,
         teleprompter,
         overlays,
+        picker_preset: _,
         editors,
         deleting_editors: _,
         preparing_cleanup: _,
@@ -7693,6 +7708,45 @@ pub fn arm_record_picker(kind: TargetType, cx: &mut App) {
     .ok();
 }
 
+pub(crate) fn armed_recording_preset(
+    cx: &App,
+) -> Option<&crate::recording_presets::RecordingPreset> {
+    cx.global::<AppWindows>().picker_preset.as_deref()
+}
+
+pub fn arm_recording_preset(preset: crate::recording_presets::RecordingPreset, cx: &mut App) {
+    if armed_recording_preset(cx).is_some_and(|armed| armed.id == preset.id) {
+        return;
+    }
+    let session = RecordingSession::global(cx);
+    if session.read(cx).phase != Phase::Idle || session.read(cx).editor_recording_target().is_some()
+    {
+        return;
+    }
+    let main = cx.global::<AppWindows>().main;
+    if main
+        .update(cx, |view, _, _| view.is_preparing_recording())
+        .unwrap_or(true)
+    {
+        return;
+    }
+    if let Err(error) = preset.validate() {
+        tracing::warn!(%error, preset = %preset.name, "recording preset is invalid");
+        return;
+    }
+    tracing::info!(preset = %preset.name, target = ?preset.target, "opening recording preset picker");
+    open_target_overlays(
+        OverlayRequest {
+            mode: preset.target.into(),
+            preset: Some(Arc::new(preset)),
+            recording_mode: Mode::Studio,
+            display: None,
+            pinned_window: None,
+        },
+        cx,
+    );
+}
+
 pub fn arm_picker(kind: TargetType, mode: Mode, cx: &mut App) {
     let main = cx.global::<AppWindows>().main;
     main.update(cx, |view, _window, cx| view.arm_overlay_for(kind, mode, cx))
@@ -8747,6 +8801,7 @@ mod tests {
             mode_select: None,
             teleprompter: None,
             overlays: Vec::new(),
+            picker_preset: None,
             editors,
             deleting_editors: HashSet::new(),
             preparing_cleanup: crate::editor_preparing::PreparingCleanupRegistry::default(),
@@ -9012,6 +9067,7 @@ mod tests {
                 device_settings: crate::store::RecordingDeviceSettings::default(),
                 input_readiness: crate::feeds::InputReadiness::default(),
                 system_audio: false,
+                recording_preset: None,
                 excluded_windows: Vec::new(),
                 camera_feed: None,
                 mic_feed: None,

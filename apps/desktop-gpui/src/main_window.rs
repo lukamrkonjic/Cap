@@ -2162,6 +2162,7 @@ impl MainWindow {
         };
         let request = app_windows::OverlayRequest {
             mode,
+            preset: None,
             recording_mode: self.effective_mode(cx),
             // A display picked from the dropdown narrows the overlays to that
             // display; otherwise every display gets one.
@@ -2647,7 +2648,7 @@ impl MainWindow {
             cx.defer(move |cx: &mut gpui::App| crate::screenshot::take_screenshot(target, cx));
             return;
         }
-        self.start_recording_with_target(target, Vec::new(), window, cx);
+        self.start_recording_with_target(target, Vec::new(), None, window, cx);
     }
 
     /// Collect the UI state into a start config and hand it to the
@@ -2662,10 +2663,11 @@ impl MainWindow {
         &mut self,
         target: ScreenCaptureTarget,
         excluded_windows: Vec<scap_targets::WindowId>,
+        preset: Option<std::sync::Arc<crate::recording_presets::RecordingPreset>>,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.start_recording_as(target, excluded_windows, None, cx);
+        self.start_recording_as(target, excluded_windows, None, preset, cx);
     }
 
     pub fn start_recording_in_mode(
@@ -2675,7 +2677,7 @@ impl MainWindow {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.start_recording_as(target, Vec::new(), Some(mode), cx);
+        self.start_recording_as(target, Vec::new(), Some(mode), None, cx);
     }
 
     fn start_recording_as(
@@ -2683,6 +2685,7 @@ impl MainWindow {
         target: ScreenCaptureTarget,
         excluded_windows: Vec<scap_targets::WindowId>,
         requested: Option<Mode>,
+        preset: Option<std::sync::Arc<crate::recording_presets::RecordingPreset>>,
         cx: &mut Context<Self>,
     ) {
         if self.session.read(cx).phase != Phase::Idle || self.checking_storage {
@@ -2696,7 +2699,7 @@ impl MainWindow {
         let editor_flow = self.session.read(cx).editor_recording_target().is_some();
         // An audio-only recording is always a Studio project: Instant uploads
         // a video and Screenshot captures one.
-        let mode = if editor_flow || target.is_audio_only() {
+        let mode = if editor_flow || target.is_audio_only() || preset.is_some() {
             recording::RecordingMode::Studio
         } else {
             match requested.map_or_else(|| self.recording_mode(cx), recording_mode_for) {
@@ -2743,15 +2746,25 @@ impl MainWindow {
                     .map(|picture| picture.path.clone()),
             )
         };
+        let use_microphone = preset.as_ref().is_none_or(|preset| preset.microphone);
+        let use_camera = preset.as_ref().is_none_or(|preset| preset.camera);
+        let system_audio = preset
+            .as_ref()
+            .map_or(self.system_audio, |preset| preset.system_audio);
         let config = recording::StartConfig {
             mode,
             target,
             device_settings,
             input_readiness,
-            microphone: self.microphone.as_ref().map(|mic| mic.name.clone()),
-            camera: self.camera_id.clone(),
-            camera_picture,
-            system_audio: self.system_audio,
+            microphone: self
+                .microphone
+                .as_ref()
+                .filter(|_| use_microphone)
+                .map(|mic| mic.name.clone()),
+            camera: self.camera_id.as_ref().filter(|_| use_camera).cloned(),
+            camera_picture: camera_picture.filter(|_| use_camera),
+            system_audio,
+            recording_preset: preset,
             excluded_windows,
             camera_feed,
             mic_feed,
@@ -2808,8 +2821,11 @@ impl MainWindow {
                 .iter()
                 .any(|device| &device.name == name)
         });
-        if !microphone_available && crate::store::GeneralSettings::load().confirm_without_microphone
-        {
+        let confirm_without_microphone = config.recording_preset.as_ref().map_or_else(
+            || crate::store::GeneralSettings::load().confirm_without_microphone,
+            |preset| preset.microphone,
+        );
+        if !microphone_available && confirm_without_microphone {
             self.microphone_warning = Some(MicrophoneWarning {
                 config,
                 permit,

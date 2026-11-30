@@ -103,6 +103,8 @@ mod power;
 mod presets;
 mod project_save;
 mod recording;
+mod recording_presets;
+mod recording_presets_ui;
 mod recordings_overlay;
 mod screenshot;
 mod screenshot_annotations;

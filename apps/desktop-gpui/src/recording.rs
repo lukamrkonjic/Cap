@@ -48,6 +48,7 @@ pub struct StartConfig {
     pub device_settings: crate::store::RecordingDeviceSettings,
     pub input_readiness: crate::feeds::InputReadiness,
     pub system_audio: bool,
+    pub recording_preset: Option<Arc<crate::recording_presets::RecordingPreset>>,
     /// Our own windows (the recording controls bar; the camera bubble in studio
     /// mode), excluded from capture the way the Tauri app excludes them.
     pub excluded_windows: Vec<scap_targets::WindowId>,
@@ -734,6 +735,7 @@ async fn finish_late_studio_stop(
     capture_target: ScreenCaptureTarget,
     camera_snapshot: Option<StudioCameraSnapshot>,
     in_progress: Arc<crate::library::RecordingInProgress>,
+    completion: Option<crate::automation::StudioCompletion>,
 ) -> (bool, anyhow::Result<PathBuf>) {
     let path = finishing.project_path().to_path_buf();
     let tracks = finishing.clone();
@@ -774,7 +776,9 @@ async fn finish_late_studio_stop(
                 match save.await {
                     Ok((_, Ok(project_dir))) => {
                         tracing::info!(path = %project_dir.display(), "Studio recording finished saving in the background");
-                        crate::automation::studio_recording_finished(project_dir);
+                        if let Some(completion) = completion {
+                            crate::automation::studio_recording_finished(project_dir, completion);
+                        }
                     }
                     Ok((_, Err(error))) => {
                         tracing::error!(path = %path.display(), "Studio recording could not be saved in the background: {error:#}");
@@ -1234,6 +1238,7 @@ impl ActiveRecording {
         &self,
         progress: Option<StudioFinalizationPublisher>,
         camera_snapshot: Option<StudioCameraSnapshot>,
+        #[cfg(windows)] completion: Option<crate::automation::StudioCompletion>,
     ) -> Option<CaptureStopFuture> {
         let Handle::Studio(handle) = &self.handle else {
             return None;
@@ -1251,6 +1256,7 @@ impl ActiveRecording {
                     capture_target,
                     camera_snapshot,
                     in_progress,
+                    completion,
                 )
                 .await;
                 if let Some(progress) = progress {
@@ -3070,7 +3076,11 @@ async fn start_attempt_with_upload(
     // `RecordingDefaults` seam so both apps build recordings identically.
     let settings = crate::store::GeneralSettings::load();
     let defaults = cap_recording::RecordingDefaults {
-        custom_cursor_capture: settings.custom_cursor_capture,
+        custom_cursor_capture: settings.custom_cursor_capture
+            || config
+                .recording_preset
+                .as_ref()
+                .is_some_and(|preset| preset.hide_cursor),
         capture_keyboard_events: settings.capture_keyboard_events,
         crash_recovery_recording: settings.crash_recovery_recording,
         max_fps: settings.max_fps,
