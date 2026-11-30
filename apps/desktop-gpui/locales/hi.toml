@@ -148,6 +148,10 @@ seconds_10 = "10 सेकंड"
 seconds_3 = "3 सेकंड"
 seconds_5 = "5 सेकंड"
 
+[settings.general.recording.sounds]
+description = "रिकॉर्डिंग शुरू या बंद होने पर छोटी बीप बजाएँ।"
+label = "रिकॉर्डिंग की ध्वनियाँ"
+
 [settings.general.recording.confirm_without_mic]
 description = "जब कोई माइक्रोफ़ोन चुना न हो या चुना गया माइक्रोफ़ोन उपलब्ध न हो, तब पुष्टि माँगें।"
 label = "बिना माइक्रोफ़ोन रिकॉर्ड करने से पहले पुष्टि करें"

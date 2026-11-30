@@ -4001,6 +4001,22 @@ impl SettingsWindow {
                             .into_any_element(),
                     ),
                     self.setting_row(
+                        tr::settings::general::recording::sounds::label(),
+                        Some(tr::settings::general::recording::sounds::description()),
+                        self.toggle(
+                            "enable-recording-sounds",
+                            tr::settings::general::recording::sounds::label(),
+                            settings.enable_recording_sounds,
+                            cx,
+                            |this, cx| {
+                                let enabled = !this.settings.enable_recording_sounds;
+                                this.settings.enable_recording_sounds = enabled;
+                                this.write_bool(store::ENABLE_RECORDING_SOUNDS_KEY, enabled, cx);
+                            },
+                        )
+                        .into_any_element(),
+                    ),
+                    self.setting_row(
                         tr::settings::general::recording::confirm_without_mic::label(),
                         Some(tr::settings::general::recording::confirm_without_mic::description()),
                         self.toggle(

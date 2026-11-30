@@ -148,6 +148,10 @@ seconds_10 = "10 segundos"
 seconds_3 = "3 segundos"
 seconds_5 = "5 segundos"
 
+[settings.general.recording.sounds]
+description = "Reproduce un sonido breve al iniciar o detener una grabación."
+label = "Sonidos de grabación"
+
 [settings.general.recording.confirm_without_mic]
 description = "Pide confirmación si no hay ningún micrófono seleccionado o si el micrófono seleccionado no está disponible."
 label = "Confirmar antes de grabar sin micrófono"

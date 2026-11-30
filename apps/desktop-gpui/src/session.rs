@@ -820,16 +820,17 @@ impl RecordingSession {
         self.recording_generation = self.recording_generation.wrapping_add(1);
         self.preparing_studio_editor = None;
         let generation = self.recording_generation;
-        let countdown = crate::store::GeneralSettings::load()
-            .recording_countdown
-            .unwrap_or(0);
+        let settings = crate::store::GeneralSettings::load();
+        let countdown = settings.recording_countdown.unwrap_or(0);
         let start_gate = cap_recording::RecordingStartGate::new();
         let config = StartConfig {
             start_gate: Some(start_gate.clone()),
             ..config
         };
         self.start_gate = Some(start_gate);
-        self.start_cue = Some(crate::app_sounds::prime_recording_start_sound());
+        self.start_cue = settings
+            .enable_recording_sounds
+            .then(crate::app_sounds::prime_recording_start_sound);
         self.discard_primed(cx);
         self.primed_ready = Some(tokio::sync::watch::channel(false).0);
         self.pause_control.invalidate();
@@ -934,13 +935,8 @@ impl RecordingSession {
         let task = gpui_tokio::Tokio::spawn(
             cx,
             futures_util::future::Abortable::new(
-                play_cue_when_primed(primed, gate, move |gate| async move {
-                    match cue {
-                        Some(cue) => crate::app_sounds::play_recording_start_sound(cue, gate).await,
-                        None => {
-                            gate.arm();
-                        }
-                    }
+                play_cue_when_primed(primed, gate, move |gate| {
+                    crate::app_sounds::play_recording_start_sound(cue, gate)
                 }),
                 registration,
             ),
@@ -1641,7 +1637,7 @@ impl RecordingSession {
                         && current.finalization.same_job(&pending.finalization)
                     {
                         current.capture_stopped = true;
-                        stop_sound.call_once(|| AppSound::StopRecording.play());
+                        stop_sound.call_once(crate::app_sounds::play_recording_stop_sound);
                         tracing::info!(path = %current.project_path.display(), "Studio capture stopped; editor preparation can begin");
                         cx.notify();
                     }
@@ -1715,7 +1711,7 @@ impl RecordingSession {
                         // never does that, so it goes with the placeholder it
                         // was standing in for.
                         tracing::info!(dir = %project_dir.display(), "recording finished");
-                        stop_sound.call_once(|| AppSound::StopRecording.play());
+                        stop_sound.call_once(crate::app_sounds::play_recording_stop_sound);
                         if low_storage {
                             this.storage_notice = Some(tr::dialog::storage::stopped_saved().into());
                         }

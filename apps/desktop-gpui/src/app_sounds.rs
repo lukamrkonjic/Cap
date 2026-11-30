@@ -11,8 +11,23 @@ pub fn prime_recording_start_sound() -> StartCue {
     recording_start_sound::prime(AppSound::StartRecording.bytes())
 }
 
-pub async fn play_recording_start_sound(cue: StartCue, gate: cap_recording::RecordingStartGate) {
-    recording_start_sound::play(cue, gate).await;
+pub async fn play_recording_start_sound(
+    cue: Option<StartCue>,
+    gate: cap_recording::RecordingStartGate,
+) {
+    if let Some(cue) = cue
+        && crate::store::recording_sounds_enabled()
+    {
+        recording_start_sound::play(cue, gate).await;
+    } else {
+        gate.arm();
+    }
+}
+
+pub fn play_recording_stop_sound() {
+    if crate::store::recording_sounds_enabled() {
+        AppSound::StopRecording.play();
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

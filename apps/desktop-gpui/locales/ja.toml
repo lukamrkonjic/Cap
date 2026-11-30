@@ -148,6 +148,10 @@ seconds_10 = "10秒"
 seconds_3 = "3秒"
 seconds_5 = "5秒"
 
+[settings.general.recording.sounds]
+description = "録画の開始時と停止時に短いビープ音を鳴らします。"
+label = "録画時の通知音"
+
 [settings.general.recording.confirm_without_mic]
 description = "マイクが選択されていないとき、または選択したマイクが使用できないときに確認します。"
 label = "マイクなしで録画する前に確認"

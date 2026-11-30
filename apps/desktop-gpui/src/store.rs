@@ -500,15 +500,21 @@ pub fn store_section(section: &str) -> Map<String, Value> {
         .unwrap_or_default()
 }
 
+fn general_sound_enabled(key: &str, default: bool) -> bool {
+    cached_store(&tauri_store_path()).is_some_and(|store| {
+        store
+            .get(GENERAL_SETTINGS)
+            .and_then(Value::as_object)
+            .is_some_and(|settings| bool_at(settings, key, default))
+    })
+}
+
 pub fn notification_sounds_enabled() -> bool {
-    cached_store(&tauri_store_path())
-        .and_then(|store| {
-            store
-                .get(GENERAL_SETTINGS)
-                .and_then(Value::as_object)
-                .map(|settings| bool_at(settings, "enableNotifications", true))
-        })
-        .unwrap_or(false)
+    general_sound_enabled("enableNotifications", true)
+}
+
+pub fn recording_sounds_enabled() -> bool {
+    general_sound_enabled(ENABLE_RECORDING_SOUNDS_KEY, false)
 }
 
 /// Read once per stroke, so it goes through the cached store too.
@@ -1156,6 +1162,7 @@ pub struct GeneralSettings {
     pub ui_language: Option<String>,
     pub hide_dock_icon: bool,
     pub enable_notifications: bool,
+    pub enable_recording_sounds: bool,
     pub instant_mode_max_resolution: u32,
     pub disable_auto_open_links: bool,
     /// GPUI-only `showMainWindowAfterInstantRecording`: whether the main
@@ -1350,6 +1357,7 @@ impl PostInstantBehaviour {
 
 /// The section names, so the write calls read as the store keys they are.
 pub const GENERAL_SETTINGS: &str = "general_settings";
+pub const ENABLE_RECORDING_SOUNDS_KEY: &str = "enableRecordingSounds";
 pub const RECORDING_START_SAFETY: &str = "recording_start_safety";
 
 /// Changes the recordings folder and remembers the old one, like Tauri's
@@ -1732,6 +1740,7 @@ impl GeneralSettings {
             ui_language: opt_string_at(general, crate::i18n::SETTING_KEY),
             hide_dock_icon: bool_at(general, "hideDockIcon", false),
             enable_notifications: bool_at(general, "enableNotifications", true),
+            enable_recording_sounds: bool_at(general, ENABLE_RECORDING_SOUNDS_KEY, false),
             instant_mode_max_resolution: u32_at(general, "instantModeMaxResolution", 1920),
             disable_auto_open_links: bool_at(general, "disableAutoOpenLinks", false),
             show_main_window_after_instant: general
@@ -3106,6 +3115,26 @@ mod tests {
                 std::fs::read_to_string(&store.path).ok().as_deref(),
                 contents
             );
+        }
+    }
+
+    #[test]
+    fn recording_sounds_default_to_off_and_persist_independently_of_notifications() {
+        let _store = TempStore::new(
+            "recording-sounds",
+            Some(r#"{"general_settings":{"enableNotifications":true}}"#),
+        );
+        assert!(!GeneralSettings::load().enable_recording_sounds);
+        assert!(!recording_sounds_enabled());
+        for enabled in [true, false] {
+            assert!(set_store_setting(
+                GENERAL_SETTINGS,
+                ENABLE_RECORDING_SOUNDS_KEY,
+                Value::Bool(enabled),
+            ));
+            assert_eq!(GeneralSettings::load().enable_recording_sounds, enabled);
+            assert_eq!(recording_sounds_enabled(), enabled);
+            assert!(notification_sounds_enabled());
         }
     }
 
