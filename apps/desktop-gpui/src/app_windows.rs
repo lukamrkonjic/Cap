@@ -7735,13 +7735,23 @@ pub fn arm_recording_preset(preset: crate::recording_presets::RecordingPreset, c
         return;
     }
     tracing::info!(preset = %preset.name, target = ?preset.target, "opening recording preset picker");
+    let mode = TargetType::from(preset.target);
+    let pinned_window = (mode == TargetType::Window)
+        .then(crate::main_window::auto_window_title)
+        .flatten()
+        .and_then(|title| {
+            crate::devices::list_windows()
+                .into_iter()
+                .find(|window| window.label == title)
+                .map(|window| window.id)
+        });
     open_target_overlays(
         OverlayRequest {
-            mode: preset.target.into(),
+            mode,
             preset: Some(Arc::new(preset)),
             recording_mode: Mode::Studio,
             display: None,
-            pinned_window: None,
+            pinned_window,
         },
         cx,
     );

@@ -2763,7 +2763,10 @@ impl OverlayWindow {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let select = self.select.read(cx);
-        let focus = select.focus_window && crate::foreign_window::can_arrange();
+        let window_only_preset = app_windows::armed_recording_preset(cx)
+            .is_some_and(|preset| preset.captures_window_only());
+        let focus =
+            !window_only_preset && select.focus_window && crate::foreign_window::can_arrange();
         let active = select
             .active_window()
             .filter(|window| window.display_id == self.display_id)
@@ -2799,10 +2802,10 @@ impl OverlayWindow {
             .id("window-variant")
             // Clicking anywhere locks the highlight onto whatever is under the
             // cursor, exactly as the TSX's two click handlers add up to.
-            .on_click(cx.listener(|this, _, _window, cx| {
+            .on_click(cx.listener(move |this, _, _window, cx| {
                 this.window_menu = None;
                 let picked = this.select.update(cx, |select, cx| select.pin_hovered(cx));
-                if picked && this.select.read(cx).focus_window {
+                if picked && !window_only_preset && this.select.read(cx).focus_window {
                     this.set_focus(true, cx);
                 }
                 // `setOriginalCameraBounds(null)` on the first click
@@ -2848,7 +2851,11 @@ impl OverlayWindow {
                                     .child(SharedString::from(active.app_name.clone())),
                             )
                             .child(self.render_window_size(target, cx))
-                            .children(self.render_focus_toggle(cx)),
+                            .children(
+                                (!window_only_preset)
+                                    .then(|| self.render_focus_toggle(cx))
+                                    .flatten(),
+                            ),
                     )
                     .child(self.render_controls_cluster(self.target(cx), false, cx)),
             )

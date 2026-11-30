@@ -3115,14 +3115,17 @@ async fn start_attempt_with_upload(
         excluded
     };
     let mut instant_upload = None;
-    // Focus in the picker and the window capture style setting are the same
-    // stored choice; recording reads it here, as it starts.
+    // The regular picker and General share the capture style; preset window
+    // capture takes precedence so a desktop notification cannot enter the clip.
     // Instant draws a picture the way it draws a camera, by recording the
     // bubble on screen, so like a camera it keeps the screen region.
     let window_only = matches!(config.target, ScreenCaptureTarget::Window { .. })
         && !(config.mode == RecordingMode::Instant && config.camera_picture.is_some())
-        && crate::store::GeneralSettings::load().window_capture_style
-            == crate::store::WindowCaptureStyle::FocusedWindow;
+        && (settings.window_capture_style == crate::store::WindowCaptureStyle::FocusedWindow
+            || config
+                .recording_preset
+                .as_deref()
+                .is_some_and(|preset| preset.captures_window_only()));
     let handle = match config.mode {
         RecordingMode::Studio => {
             let mut builder = defaults.apply_to_studio_builder(

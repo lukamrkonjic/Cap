@@ -168,6 +168,10 @@ impl RecordingPreset {
         }
     }
 
+    pub(crate) fn captures_window_only(&self) -> bool {
+        cfg!(windows) && self.target == Target::Window
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.name.trim().is_empty() {
             return Err("Enter a preset name.".into());
@@ -345,6 +349,16 @@ mod tests {
         assert_eq!((crop.position.x, crop.position.y), (192, 108));
         assert_eq!((crop.size.x, crop.size.y), (1536, 864));
         assert_eq!(preset.hotkey, None);
+    }
+
+    #[test]
+    fn only_window_presets_request_window_isolation_on_windows() {
+        let mut preset = RecordingPreset::example();
+        assert_eq!(preset.captures_window_only(), cfg!(windows));
+        for target in [Target::Display, Target::Area] {
+            preset.target = target;
+            assert!(!preset.captures_window_only());
+        }
     }
 
     #[test]
