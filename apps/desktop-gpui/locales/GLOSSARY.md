@@ -79,7 +79,6 @@ comma French, Spanish and German use (`1,5 GB`).
 | camera | 摄像头 | カメラ | caméra | cámara | Kamera | कैमरा |
 | notch | 刘海 | ノッチ | encoche | muesca | Notch | नॉच |
 | dock | 程序坞 | Dock | Dock | Dock | Dock | Dock |
-| update channel | 更新渠道 | アップデートチャンネル | canal de mise à jour | canal de actualización | Update-Kanal | अपडेट चैनल |
 | telemetry | 遥测数据 | テレメトリ | télémétrie | telemetría | Telemetrie | टेलीमेट्री |
 | placeholder | 占位符 | プレースホルダ | variable | marcador | Platzhalter | प्लेसहोल्डर |
 | excluded windows | 排除的窗口 | 除外するウィンドウ | fenêtres exclues | ventanas excluidas | ausgeschlossene Fenster | बाहर रखी गई विंडो |

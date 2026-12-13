@@ -1644,7 +1644,6 @@ dependencies = [
  "sanitize-filename",
  "scap-cpal",
  "scap-targets",
- "semver",
  "serde",
  "serde_json",
  "sha2",

@@ -76,14 +76,6 @@ fn english_matches_the_literals_it_replaced() {
         (tr::menu::help::help_center(), "Help Center".into()),
         (tr::menu::help::system_status(), "System Status".into()),
         (tr::menu::help::discord(), "Join Discord Community".into()),
-        (tr::menu::update::check(), "Check for Update".into()),
-        (tr::menu::update::download(), "Download update…".into()),
-        (tr::menu::update::checking(), "Checking for Update…".into()),
-        (
-            tr::menu::update::downloading(),
-            "Downloading update…".into(),
-        ),
-        (tr::menu::update::restart(), "Restart to update…".into()),
         (tr::tray::import_media(), "Import Media...".into()),
         (tr::tray::no_recent_items(), "No recent items".into()),
         (tr::tray::recording_mode(), "Recording Mode".into()),
@@ -418,55 +410,6 @@ fn english_matches_the_literals_it_replaced() {
             "Excluded windows".into(),
         ),
         (
-            tr::settings::general::updates::description(),
-            "Choose which Cap builds you receive.".into(),
-        ),
-        (
-            tr::settings::general::updates::nightly_description(),
-            "The newest builds, updated automatically in the background when you're \
-         not recording or exporting. May be unstable."
-                .into(),
-        ),
-        (
-            tr::settings::general::updates::nightly_switch_back(),
-            "Switching back to Stable will return you to the latest \
-                                     stable version, which may be older than your current build."
-                .into(),
-        ),
-        (
-            tr::settings::general::updates::stable_description(),
-            "Versioned releases (recommended)".into(),
-        ),
-        (tr::settings::general::updates::title(), "Updates".into()),
-        (
-            tr::settings::general::updates::download_policy::label(),
-            "Update downloads".into(),
-        ),
-        (
-            tr::settings::general::updates::download_policy::description(),
-            "Choose whether Cap downloads updates automatically.".into(),
-        ),
-        (
-            tr::settings::general::updates::download_policy::manual(),
-            "Ask first".into(),
-        ),
-        (
-            tr::settings::general::updates::download_policy::auto(),
-            "Auto".into(),
-        ),
-        (
-            tr::settings::general::updates::download_policy::never(),
-            "Never".into(),
-        ),
-        (
-            tr::settings::general::updates::channel::description(),
-            "Which release channel Cap updates from.".into(),
-        ),
-        (
-            tr::settings::general::updates::channel::label(),
-            "Update channel".into(),
-        ),
-        (
             tr::settings::general::self_host::description(),
             "Only change this if you are running your own instance of Cap Web.".into(),
         ),
@@ -514,9 +457,8 @@ fn english_matches_the_literals_it_replaced() {
                 && !key.starts_with("library.")
         })
         .count()
-        // `tray.version`, `excluded_windows.missing_body`, `self_host.confirm_change`,
-        // `menu.update.badge_progress` and `menu.update.badge_version` take arguments.
-        - 5;
+        // The three messages with arguments are tested separately.
+        - 3;
     assert_eq!(
         pairs.len(),
         plain_keys,
@@ -897,12 +839,6 @@ fn english_messages_format_like_the_literals_they_replaced() {
                  to sign in again."
         )
     );
-
-    assert_eq!(
-        tr::menu::update::badge_progress("0.4.0", 42),
-        "v0.4.0 · 42%"
-    );
-    assert_eq!(tr::menu::update::badge_version("0.4.0"), "v0.4.0");
 }
 
 #[test]

@@ -18,11 +18,6 @@ const readJson = (relative) =>
 
 const gpuiConfig = readJson("../apps/desktop-gpui/tauri.conf.json");
 
-// Every Cap install since 0.6.0 checks for updates at this endpoint and only
-// accepts packages signed for this key, so neither can change.
-const shippedUpdaterPubkey =
-	"dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEUyOTAzOTdFNzJFQkRFOTMKUldTVDN1dHlmam1RNHFXb1VYTXlrQk1iMFFkcjN0YitqZlA5WnZNY0ZtQ1dvM1dxK211M3VIYUQK";
-
 test("targets map to their packaging platform and main binary", () => {
 	assert.equal(targetPlatform("aarch64-apple-darwin"), "darwin");
 	assert.equal(targetPlatform("x86_64-pc-windows-msvc"), "win32");
@@ -39,28 +34,15 @@ test("targets map to their packaging platform and main binary", () => {
 	);
 });
 
-test("the GPUI app keeps the identity every existing install updates into", () => {
+test("the GPUI app keeps the local install identity without updater configuration", () => {
 	assert.equal(gpuiConfig.productName, "Cap");
 	assert.equal(gpuiConfig.mainBinaryName, "Cap");
 	assert.equal(gpuiConfig.identifier, "so.cap.desktop");
-	assert.equal(gpuiConfig.plugins.updater.pubkey, shippedUpdaterPubkey);
-	assert.deepEqual(gpuiConfig.plugins.updater.endpoints, [
-		"https://cdn.crabnebula.app/update/cap/cap/{{target}}/{{current_version}}",
-	]);
-	const installer = readFileSync(
-		new URL("../apps/desktop-gpui/src/installer.rs", import.meta.url),
-		"utf8",
-	);
-	assert.match(
-		installer,
-		new RegExp(
-			`const UPDATER_PUBLIC_KEY: &str = "${gpuiConfig.plugins.updater.pubkey}";`,
-		),
-	);
-	assert.deepEqual(gpuiConfig.plugins["deep-link"], {
-		desktop: { schemes: ["cap-desktop"] },
-	});
-	assert.equal(gpuiConfig.bundle.createUpdaterArtifacts, true);
+	assert.equal(gpuiConfig.plugins?.updater, undefined);
+	assert.ok(!gpuiConfig.bundle.createUpdaterArtifacts);
+	for (const module of ["updates.rs", "installer.rs"]) {
+		assert.ok(!existsSync(path.join(gpuiDirectory, "src", module)), module);
+	}
 });
 
 test("every committed file the GPUI bundle references exists", () => {

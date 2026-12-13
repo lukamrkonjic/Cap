@@ -240,17 +240,6 @@ missing_title = "部分推荐排除的 Cap 窗口尚未排除"
 restore = "恢复"
 title = "排除的窗口"
 
-[settings.general.updates]
-description = "选择你要接收的 Cap 版本。"
-nightly_description = "最新的构建版本，会在你未录制或导出时于后台自动更新。可能不稳定。"
-nightly_switch_back = "切换回 Stable 会回到最新的稳定版，它可能比你当前的版本更旧。"
-stable_description = "正式发布版本（推荐）"
-title = "更新"
-
-[settings.general.updates.channel]
-description = "Cap 获取更新的发布渠道。"
-label = "更新渠道"
-
 [settings.general.self_host]
 confirm_change = "确定要将服务器 URL 更改为“{origin}”吗？你需要重新登录。"
 description = "仅当你运行自己的 Cap Web 实例时才需要更改此项。"
@@ -270,14 +259,7 @@ ok = "确定"
 [settings.sidebar]
 account = "账户"
 cancel_sign_in = "取消登录"
-check_for_updates = "检查更新"
-checking_for_updates = "正在检查更新…"
 click_to_sign_in = "点击登录"
-downloading = "正在下载 v{version}…"
-downloading_progress = "正在下载 v{version}… {percent}%"
-installing = "正在安装 v{version}…"
-previous_versions = "查看以前的版本"
-restart_to_update = "重新启动以更新到 v{version}"
 sign_in = "登录"
 sign_out = "退出登录"
 signed_in = "已登录"
@@ -1075,6 +1057,13 @@ screenshots = "截图"
 settings = "设置"
 teleprompter = "提词器"
 
+[main.studio]
+choose_video = "选择视频…"
+drop_video = "将视频拖到此处"
+invalid_video = "请拖入一个受支持的视频文件。"
+open = "打开 Studio"
+title = "Studio"
+
 [main.library]
 clips = { other = "{count} 个片段" }
 copy_screenshot_failed = "无法复制截图"
@@ -1459,22 +1448,6 @@ click_or_press = "点击此处，或按下"
 get_started = "开始使用"
 space_key = "空格"
 tagline = "人人可用的开源屏幕分享应用。"
-
-[menu.update]
-badge_progress = "v{version} · {percent}%"
-badge_version = "v{version}"
-check = "检查更新"
-download = "下载更新…"
-checking = "正在检查更新…"
-downloading = "正在下载更新…"
-restart = "重新启动以更新…"
-
-[settings.general.updates.download_policy]
-auto = "自动"
-description = "选择 Cap 是否自动下载更新。"
-label = "更新下载"
-manual = "先询问"
-never = "从不"
 
 [auth]
 sign_in_failed = "登录失败"
@@ -3497,25 +3470,6 @@ failed_title = "Cap 无法启动"
 quit_and_reopen = "退出并重新打开"
 unresponsive = "Cap 已在运行，但没有响应。要退出它并重新打开 Cap 吗？"
 unresponsive_title = "Cap 没有响应"
-
-[dialog.update]
-already_getting = "Cap 已在准备版本 {version}。"
-available = "Cap {version} 版本现已推出。Cap 会在后台下载，并在可以安装时通知你。"
-busy = "请先完成录制、导出、上传、导入或转写任务，再更新 Cap。"
-busy_title = "Cap 正忙"
-check_failed = "无法检查更新：{error}"
-download = "下载"
-download_failed = "无法下载版本 {version}：{error}"
-failed = "{message}\n\n你随时可以从 Cap.so/download 下载最新版本。"
-install_failed = "无法安装版本 {version}：{error}"
-later = "稍后"
-no_update = "你使用的已是最新版 Cap。"
-no_update_title = "没有可用的更新"
-not_now = "以后再说"
-package_not_installed = "软件包未安装。请批准系统提示，或从 Cap.so/download 安装。"
-ready = "Cap {version} 已准备就绪。重新启动 Cap 以完成更新。"
-restart_now = "立即重新启动"
-title = "更新 Cap"
 
 [message.recording]
 task_failed = "录制任务失败。"

@@ -8,8 +8,8 @@
 
 use cap_recording::sources::screen_capture::ScreenCaptureTarget;
 use gpui::{
-    AppContext as _, Context, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, StatefulInteractiveElement, Styled, Window, div, img,
+    AppContext as _, Context, ExternalPaths, FontWeight, Hsla, InteractiveElement, IntoElement,
+    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, div, img,
     prelude::FluentBuilder, px, rgb, svg,
 };
 use std::{cell::Cell, rc::Rc};
@@ -868,6 +868,7 @@ pub enum Panel {
     ModeInfo,
     /// The header recordings / screenshots library.
     Library(LibraryKind),
+    Studio,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1142,6 +1143,7 @@ pub struct MainWindow {
     library: Option<LibraryItems>,
     library_kind: LibraryKind,
     library_task: Option<gpui::Task<()>>,
+    studio_drop_invalid: bool,
     incomplete_recording: Option<library::IncompleteRecordingItem>,
     recovery_error: Option<String>,
     recovery_pending: bool,
@@ -1466,6 +1468,7 @@ impl MainWindow {
             library: None,
             library_kind: LibraryKind::remembered(&crate::store::load()),
             library_task: None,
+            studio_drop_invalid: false,
             incomplete_recording: None,
             recovery_error: None,
             recovery_pending: false,
@@ -4812,13 +4815,17 @@ impl MainWindow {
         // Mode info has a static title where the target and device panels put a
         // search field.
         let header_trailing = match panel {
-            Panel::ModeInfo => div()
+            Panel::ModeInfo | Panel::Studio => div()
                 .flex_1()
                 .min_w_0()
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.gray_11)
-                .child(tr::main::mode::info::title())
+                .child(if panel == Panel::Studio {
+                    tr::main::studio::title()
+                } else {
+                    tr::main::mode::info::title()
+                })
                 .into_any_element(),
             Panel::Library(kind) => self.render_library_header(kind, cx).into_any_element(),
             Panel::Device(_) if self.device_format_target.is_some() => div()
@@ -4920,6 +4927,7 @@ impl MainWindow {
                                 Panel::Library(kind) => {
                                     self.render_library_grid(kind, cx).into_any_element()
                                 }
+                                Panel::Studio => self.render_studio(cx).into_any_element(),
                             }),
                     ),
             )
@@ -4993,6 +5001,7 @@ impl MainWindow {
         self.device_formats = None;
         self.device_format_generation += 1;
         self.panel = Some(panel);
+        self.studio_drop_invalid = false;
         self.search.clear();
         self.search_input
             .update(cx, |input, cx| input.set_text("", cx));
@@ -5030,6 +5039,97 @@ impl MainWindow {
             .detach();
         }
         cx.notify();
+    }
+
+    fn render_studio(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let progress = crate::import::imports_snapshot(cx)
+            .into_iter()
+            .rev()
+            .find(|entry| entry.kind == crate::import::ImportKind::Video);
+        div()
+            .id("studio-drop")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(180.))
+            .items_center()
+            .justify_center()
+            .gap(px(12.))
+            .m(px(2.))
+            .px(px(16.))
+            .py(px(20.))
+            .rounded(px(12.))
+            .border_1()
+            .border_dashed()
+            .border_color(theme.body_border(7))
+            .bg(theme.body_fill(2))
+            .text_center()
+            .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                style
+                    .border_color(theme.blue_9)
+                    .bg(theme.body_hover_fill(3))
+            })
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                if let [path] = paths.paths()
+                    && crate::import::is_supported_video_import_path(path)
+                {
+                    this.studio_drop_invalid = false;
+                    let path = path.clone();
+                    cx.defer(move |cx| crate::import::import_video_from_path(path, cx));
+                } else {
+                    this.studio_drop_invalid = true;
+                }
+                cx.notify();
+            }))
+            .child(
+                svg()
+                    .path("icons/film.svg")
+                    .size(px(28.))
+                    .text_color(theme.gray_11),
+            )
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.gray_12)
+                    .child(tr::main::studio::drop_video()),
+            )
+            .child(
+                ui::Button::body(
+                    &theme,
+                    "studio-choose-video",
+                    ui::ButtonVariant::Blue,
+                    ui::ButtonSize::Sm,
+                )
+                .label(tr::main::studio::choose_video())
+                .exposed()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.studio_drop_invalid = false;
+                    cx.notify();
+                    cx.defer(crate::import::pick_and_import_video);
+                })),
+            )
+            .when(self.studio_drop_invalid, |this| {
+                this.child(
+                    div()
+                        .id("studio-drop-error")
+                        .role(gpui::Role::Alert)
+                        .text_size(px(12.))
+                        .text_color(theme.red_11)
+                        .child(tr::main::studio::invalid_video()),
+                )
+            })
+            .when_some(progress, |this, entry| {
+                this.child(
+                    div()
+                        .id("studio-import-progress")
+                        .role(gpui::Role::Status)
+                        .text_size(px(12.))
+                        .text_color(theme.gray_11)
+                        .child(entry.message),
+                )
+            })
     }
 
     /// The panel filter -- `ui::TextInput::search`.
@@ -7270,6 +7370,7 @@ impl MainWindow {
             .flex_row()
             .items_start()
             .justify_between()
+            .gap(px(8.))
             .mt(px(4.))
             .flex_shrink_0()
             .child(
@@ -7297,6 +7398,24 @@ impl MainWindow {
                         )
                     }),
             )
+            .when(!recording_clip, |this| {
+                this.child(
+                    div().flex().items_center().h(px(MODE_PILL_HEIGHT)).child(
+                        ui::Button::body(
+                            &self.theme,
+                            "open-studio",
+                            ui::ButtonVariant::Gray,
+                            ui::ButtonSize::Xs,
+                        )
+                        .label(tr::main::studio::open())
+                        .height(px(24.))
+                        .exposed()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_panel(Panel::Studio, window, cx);
+                        })),
+                    ),
+                )
+            })
             .child(
                 div()
                     .flex()

@@ -943,24 +943,6 @@ settings_enum! {
 }
 
 settings_enum! {
-    /// `UpdateChannel` from `src-tauri/src/updates.rs`.
-    UpdateChannel {
-        Stable = "stable", "Stable";
-        Nightly = "nightly", "Nightly";
-    }
-    default = Stable
-}
-
-settings_enum! {
-    UpdateDownloadPolicy {
-        Manual = "manual", "Manual";
-        Auto = "auto", "Auto";
-        Never = "never", "Never";
-    }
-    default = Manual
-}
-
-settings_enum! {
     EditorPreviewQuality {
         Quarter = "quarter", tr::settings::options::preview_quality::quarter();
         Half = "half", tr::settings::options::preview_quality::half();
@@ -1209,8 +1191,6 @@ pub struct GeneralSettings {
     pub previous_recordings_paths: Vec<String>,
     pub default_project_name_template: Option<String>,
     pub excluded_windows: Vec<WindowExclusion>,
-    pub update_channel: UpdateChannel,
-    pub update_download_policy: UpdateDownloadPolicy,
     pub server_url: String,
     pub enable_telemetry: bool,
     pub editor_preview_quality: EditorPreviewQuality,
@@ -1796,8 +1776,6 @@ impl GeneralSettings {
                         .collect()
                 })
                 .unwrap_or_else(default_excluded_windows),
-            update_channel: enum_at(general, "updateChannel"),
-            update_download_policy: enum_at(general, "updateDownloadPolicy"),
             server_url: string_at(general, "serverUrl", DEFAULT_SERVER_URL),
             enable_telemetry: crate::ONLINE_SERVICES && bool_at(general, "enableTelemetry", true),
             editor_preview_quality: EditorPreviewQuality::from_general(general),

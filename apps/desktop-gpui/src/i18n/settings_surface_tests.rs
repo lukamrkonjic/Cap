@@ -17,7 +17,6 @@ const PREFIXES: &[&str] = &[
     "settings.recordings.",
     "settings.screenshots.",
     "settings.shortcuts.",
-    "settings.sidebar.",
     "settings.sign_in_required.",
     "settings.dictionary.",
 ];
@@ -71,18 +70,6 @@ fn settings_surfaces_match_the_literals_they_replaced() {
         (tr::settings::sidebar::sign_in(), "Sign In"),
         (tr::settings::sidebar::sign_out(), "Sign Out"),
         (tr::settings::sidebar::cancel_sign_in(), "Cancel Sign In"),
-        (
-            tr::settings::sidebar::check_for_updates(),
-            "Check for updates",
-        ),
-        (
-            tr::settings::sidebar::checking_for_updates(),
-            "Checking for updates…",
-        ),
-        (
-            tr::settings::sidebar::previous_versions(),
-            "View previous versions",
-        ),
         (tr::settings::recordings::title(), "Recordings"),
         (
             tr::settings::recordings::description(),
@@ -1611,29 +1598,6 @@ fn settings_surface_messages_format_like_the_code_they_replaced() {
             )
         );
     }
-    let version = "0.6.2";
-    assert_eq!(
-        tr::settings::sidebar::downloading(version),
-        format!("Downloading v{version}…")
-    );
-    for fraction in [0.0_f32, 0.425, 1.0] {
-        assert_eq!(
-            tr::settings::sidebar::downloading_progress(version, (fraction * 100.).round() as u32),
-            format!(
-                "Downloading v{version}… {}%",
-                (fraction * 100.).round() as u32
-            )
-        );
-    }
-    assert_eq!(
-        tr::settings::sidebar::restart_to_update(version),
-        format!("Restart to update to v{version}")
-    );
-    assert_eq!(
-        tr::settings::sidebar::installing(version),
-        format!("Installing v{version}…")
-    );
-
     let keys = "⌘⇧4".to_string();
     let effect = tr::settings::shortcuts::effect::screenshot_area_copy();
     let mut moved = format!("Saved. Press {} in any app to {effect}.", keys);

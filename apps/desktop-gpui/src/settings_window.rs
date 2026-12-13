@@ -38,8 +38,8 @@ use crate::{
     store::{
         self, AppTheme, DEFAULT_PROJECT_NAME_TEMPLATE, DEFAULT_SERVER_URL, GENERAL_SETTINGS,
         GeneralSettings, MainWindowStartBehaviour, PostDeletionBehaviour, RECORDING_START_SAFETY,
-        SettingsEnum, StudioFrameRate, StudioQuality, StudioQualityChoice, UpdateChannel,
-        UpdateDownloadPolicy, WindowCaptureStyle, WindowExclusion,
+        SettingsEnum, StudioFrameRate, StudioQuality, StudioQualityChoice, WindowCaptureStyle,
+        WindowExclusion,
     },
     theme::Theme,
     ui,
@@ -452,18 +452,6 @@ fn apply_studio_resolution(
 enum InstantQualityNotice {
     SaveFailed,
 }
-
-/// `UPDATE_CHANNEL_OPTIONS`.
-const UPDATE_CHANNEL_DESCRIPTIONS: &[(UpdateChannel, fn() -> &'static str)] = &[
-    (
-        UpdateChannel::Stable,
-        tr::settings::general::updates::stable_description,
-    ),
-    (
-        UpdateChannel::Nightly,
-        tr::settings::general::updates::nightly_description,
-    ),
-];
 
 /// The three theme previews (`~/assets/theme-previews/*.jpg`), keyed the way
 /// `AppearanceSection`'s `previews` map is.
@@ -4716,7 +4704,6 @@ impl SettingsWindow {
         )
     }
 
-    /// `UpdatesSection` -- `updateChannel`.
     fn render_self_host(&self, _window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let stored = self.settings.server_url.clone();
         let draft = self.server_url.clone();

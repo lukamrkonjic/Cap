@@ -677,7 +677,6 @@ fn settings_snapshot() -> Value {
             .iter()
             .map(|path| redact_home_paths(path))
             .collect::<Vec<_>>(),
-        "updateChannel": settings.update_channel.as_json(),
         "serverUrl": redact_url_credentials(&settings.server_url),
         "instanceId": instance_id,
         "enableTelemetry": settings.enable_telemetry,
